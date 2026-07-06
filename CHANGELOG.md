@@ -2,6 +2,12 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.6.0 - 2026-07-06 par @iamk7l
+- L'annonce des nouveautés supporte désormais l'affichage de l'auteur de la mise à jour (via le "par [nom]" dans le titre).
+- Simplification des embeds de tickets.
+- Fix de la suppression manuelle des salons tickets.
+- Ajout de la commande /warn.
+
 ## 1.5.0 - 2026-07-06
 - Renommage de la catégorie de tickets : "🎫 Tickets" devient "▬▬▬🎫 Tickets ▬▬▬" pour uniformiser le style avec la catégorie BOT.
 

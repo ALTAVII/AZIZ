@@ -898,15 +898,15 @@ function parseChangelog() {
 
   for (const block of blocks) {
     const [headerLine, ...rest] = block.split('\n');
-    const match = headerLine.match(/^([^\s]+)\s*-\s*(.+)$/);
+    const match = headerLine.match(/^([^\s]+)\s*-\s*(.*?)(?:\s+par\s+(.+))?$/i);
     if (!match) continue;
 
-    const [, version, date] = match;
+    const [, version, date, author] = match;
     const items = rest
       .filter((line) => line.trim().startsWith('-'))
       .map((line) => line.trim().replace(/^-\s*/, ''));
 
-    entries.push({ version: version.trim(), date: date.trim(), items });
+    entries.push({ version: version.trim(), date: date.trim(), author: author ? author.trim() : null, items });
   }
 
   return entries;
@@ -933,8 +933,13 @@ async function checkAndAnnounceNouveaute() {
       .setTitle(`🚀 Nouveauté — v${latest.version}`)
       .setDescription(latest.items.length > 0 ? latest.items.map((i) => `• ${i}`).join('\n') : 'Mise à jour du bot.')
       .setColor(0x5865f2)
-      .setFooter({ text: `Publié le ${latest.date}` })
       .setTimestamp();
+
+    if (latest.author) {
+      embed.setFooter({ text: `Publié le ${latest.date} par ${latest.author}` });
+    } else {
+      embed.setFooter({ text: `Publié le ${latest.date}` });
+    }
 
     await logChannel.send({ embeds: [embed] });
     console.log(`[nouveaute] Annonce automatique publiée pour la version ${latest.version}`);
