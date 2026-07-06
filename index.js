@@ -245,11 +245,9 @@ async function createTicket(dmMessage, guild, tickets) {
     .setColor(0x8B0000)
     .setTitle('📩 Nouveau ticket')
     .addFields(
-      { name: 'Utilisateur', value: `<@${user.id}> (${user.tag})`, inline: true },
-      { name: 'ID Discord', value: user.id, inline: true },
-      { name: 'Message initial', value: dmMessage.content || '*(aucun contenu texte)*' }
+      { name: 'Utilisateur', value: `<@${user.id}> (${user.tag})` },
+      { name: 'Message', value: dmMessage.content || '*(aucun contenu texte)*' }
     )
-    .setThumbnail(user.displayAvatarURL({ dynamic: true }))
     .setTimestamp();
 
   await ticketChannel.send({
@@ -843,11 +841,9 @@ async function handleOpenCommand(interaction, tickets) {
     .setColor(0x8B0000)
     .setTitle('📤 Ticket ouvert par le Staff')
     .addFields(
-      { name: 'Utilisateur contacté', value: `<@${targetUser.id}> (${targetUser.tag})`, inline: true },
-      { name: 'Ouvert par', value: `<@${interaction.user.id}>`, inline: true },
-      { name: 'Message initial', value: messageText }
+      { name: 'Utilisateur', value: `<@${targetUser.id}> (${targetUser.tag})` },
+      { name: 'Message', value: messageText }
     )
-    .setThumbnail(targetUser.displayAvatarURL({ dynamic: true }))
     .setTimestamp();
 
   await ticketChannel.send({
