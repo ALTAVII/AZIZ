@@ -158,6 +158,23 @@ const commands = [
         .setDescription('La raison du rappel')
         .setRequired(true)
     ),
+  // /warn @user raison — Avertit un utilisateur en DM (admin seulement)
+  new SlashCommandBuilder()
+    .setName('warn')
+    .setDescription('Avertir un utilisateur par DM')
+    .addUserOption((option) =>
+      option
+        .setName('utilisateur')
+        .setDescription('L\'utilisateur à avertir')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('raison')
+        .setDescription('La raison de l\'avertissement')
+        .setRequired(true)
+    )
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 ].map((cmd) => cmd.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
