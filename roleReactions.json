@@ -1,0 +1,26 @@
+{
+  "channelId": "1522676435590971423",
+  "messageId": "1522685116780908628",
+  "roles": {
+    "⚔️": {
+      "roleId": "1522685111760322720",
+      "label": "League of Legends"
+    },
+    "🪂": {
+      "roleId": "1522685112897114262",
+      "label": "Fortnite"
+    },
+    "⛏️": {
+      "roleId": "1522685113874255913",
+      "label": "Minecraft"
+    },
+    "🦎": {
+      "roleId": "1522685115728396390",
+      "label": "Meccha Chameleon"
+    },
+    "🔪": {
+      "roleId": "1522685322973020324",
+      "label": "Among Us"
+    }
+  }
+}
