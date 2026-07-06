@@ -1,0 +1,21 @@
+# Changelog — Dictature de l'Élite
+
+Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
+
+## 1.5.0 - 2026-07-06
+- Renommage de la catégorie de tickets : "🎫 Tickets" devient "▬▬▬🎫 Tickets ▬▬▬" pour uniformiser le style avec la catégorie BOT.
+
+## 1.4.0 - 2026-07-06
+- Ajout de la commande /rappel [temps] [raison] : programme un rappel qui ping l'auteur dans le même salon une fois le délai (en minutes) écoulé.
+
+## 1.3.0 - 2026-07-06
+- Ajout de la commande /clear : vide entièrement un salon (clone + suppression de l'original), avec confirmation obligatoire par boutons avant exécution.
+
+## 1.2.0 - 2026-07-06
+- Test du système de push automatique : ce message confirme que #push fonctionne correctement.
+
+## 1.1.0 - 2026-07-06
+- Ajout du salon #logs (catégorie ▬▬▬🤖 BOT ▬▬▬) avec annonce automatique des nouveautés du bot.
+
+## 1.0.0 - 2026-06-20
+- Version initiale : système de tickets par DM, commandes de modération, rôles-réactions.

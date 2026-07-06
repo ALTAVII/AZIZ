@@ -1,0 +1,1025 @@
+// ============================================================
+// index.js — Bot Discord "Dictature de l'Élite Support"
+// Système de tickets par message privé (DM)
+// ============================================================
+
+require('dotenv').config();
+
+const {
+  Client,
+  GatewayIntentBits,
+  Partials,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  ChannelType,
+  MessageFlags,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+} = require('discord.js');
+
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+
+// ── Configuration ────────────────────────────────────────────
+const DISCORD_TOKEN      = process.env.DISCORD_TOKEN;
+const GUILD_ID           = process.env.GUILD_ID;
+const STAFF_ROLE_ID      = process.env.STAFF_ROLE_ID;
+const TICKET_CATEGORY_ID = process.env.TICKET_CATEGORY_ID || null;
+// Utilisateur à mentionner à l'ouverture d'un ticket (au lieu du rôle entier)
+const NOTIFY_USER_ID     = process.env.NOTIFY_USER_ID || null;
+const PORT               = process.env.PORT || 3000;
+
+const TICKETS_FILE = path.join(__dirname, 'tickets.json');
+const ROLE_REACTIONS_FILE = path.join(__dirname, 'roleReactions.json');
+const LOG_CONFIG_FILE = path.join(__dirname, 'logConfig.json');
+
+// ── Keep-alive Express (pour UptimeRobot ou autre ping externe) ──
+// Configurez UptimeRobot pour pinger l'URL de ce Repl toutes les 5 min
+// afin que le bot reste actif en permanence.
+const app = express();
+app.get('/', (req, res) => res.send('Bot actif ✅'));
+app.listen(PORT, () => console.log(`[Keep-alive] Serveur HTTP sur le port ${PORT}`));
+
+// ── Chargement / sauvegarde des tickets ─────────────────────
+/**
+ * Charge la correspondance { userId: channelId } depuis tickets.json
+ * @returns {Object}
+ */
+function loadTickets() {
+  try {
+    const data = fs.readFileSync(TICKETS_FILE, 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Sauvegarde la correspondance { userId: channelId } dans tickets.json
+ * @param {Object} tickets
+ */
+function saveTickets(tickets) {
+  fs.writeFileSync(TICKETS_FILE, JSON.stringify(tickets, null, 2), 'utf-8');
+}
+
+// ── Chargement / sauvegarde des rôles-réactions ─────────────
+/**
+ * Structure : { channelId, messageId, roles: { emoji: { roleId, label } } }
+ * @returns {Object}
+ */
+function loadRoleReactions() {
+  try {
+    const data = fs.readFileSync(ROLE_REACTIONS_FILE, 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return { channelId: null, messageId: null, roles: {} };
+  }
+}
+
+/**
+ * @param {Object} config
+ */
+function saveRoleReactions(config) {
+  fs.writeFileSync(ROLE_REACTIONS_FILE, JSON.stringify(config, null, 2), 'utf-8');
+}
+
+// ── Salon de logs ────────────────────────────────────────────
+/**
+ * Charge la configuration du salon de logs (logConfig.json).
+ * @returns {{ logChannelId: string | null }}
+ */
+function loadLogConfig() {
+  try {
+    const data = fs.readFileSync(LOG_CONFIG_FILE, 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return { logChannelId: null };
+  }
+}
+
+/**
+ * Sauvegarde la configuration du salon de logs (logConfig.json).
+ * @param {Object} config
+ */
+function saveLogConfig(config) {
+  fs.writeFileSync(LOG_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
+}
+
+/**
+ * Construit l'embed listant les jeux disponibles et leur emoji.
+ * @param {Object} config
+ * @returns {EmbedBuilder}
+ */
+function buildRoleReactEmbed(config) {
+  const entries = Object.entries(config.roles);
+  const description = entries.length
+    ? entries.map(([emoji, data]) => `${emoji}  —  **${data.label}**`).join('\n')
+    : 'Aucun jeu configuré pour le moment.';
+
+  return new EmbedBuilder()
+    .setTitle('🎮 Rôles par jeu')
+    .setDescription(`Réagis avec l'emoji correspondant à un jeu pour obtenir le rôle associé (et retire ta réaction pour le retirer) !\n\n${description}`)
+    .setColor(0x5865f2);
+}
+
+// ── Client Discord ────────────────────────────────────────────
+// En discord.js v14, MessageContent est un intent PRIVILÉGIÉ requis pour
+// lire le contenu des messages dans les salons de serveur. Pour les DMs,
+// le contenu est fourni automatiquement sans cet intent.
+// Ce bot ne lit que les DMs entrants → on n'a pas besoin de MessageContent.
+// Si tu veux activer cet intent plus tard (pour des commandes en serveur),
+// active-le dans : discord.com/developers → ton app → Bot → Privileged Gateway Intents
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildVoiceStates, // Requis pour mute/unmute vocal
+    GatewayIntentBits.GuildMessageReactions, // Requis pour les rôles-réactions
+    GatewayIntentBits.DirectMessages,
+    GatewayIntentBits.MessageContent, // Intent privilégié — activer dans le portail développeur Discord
+  ],
+  // Les Partials sont nécessaires pour recevoir les DMs et réactions sur d'anciens messages en v14
+  partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
+});
+
+// ── Utilitaires ───────────────────────────────────────────────
+/**
+ * Nettoie le pseudo de l'utilisateur pour l'utiliser comme nom de salon
+ * @param {string} username
+ * @returns {string}
+ */
+function cleanUsername(username) {
+  return username
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 32);
+}
+
+/**
+ * Construit l'embed de style "Dictature de l'Élite Support"
+ * @param {string} description — texte du corps de l'embed
+ * @param {string} botAvatarURL — URL de l'avatar du bot
+ * @returns {EmbedBuilder}
+ */
+function buildSupportEmbed(description, botAvatarURL) {
+  return new EmbedBuilder()
+    .setAuthor({
+      name: "Dictature de l'Élite Support",
+      iconURL: botAvatarURL,
+    })
+    .setColor(0x8B0000) // Rouge bordeaux
+    .setDescription(description);
+}
+
+// ── Création d'un ticket ──────────────────────────────────────
+/**
+ * Crée un salon de ticket dans la catégorie dédiée, envoie
+ * le message récapitulatif au staff, et confirme à l'utilisateur en DM.
+ *
+ * @param {import('discord.js').Message} dmMessage — message DM reçu
+ * @param {import('discord.js').Guild} guild
+ * @param {Object} tickets — objet tickets en mémoire
+ */
+async function createTicket(dmMessage, guild, tickets) {
+  const user = dmMessage.author;
+
+  // 1. Trouver ou créer la catégorie "▬▬▬🎫 Tickets ▬▬▬"
+  let category;
+  if (TICKET_CATEGORY_ID) {
+    category = guild.channels.cache.get(TICKET_CATEGORY_ID);
+  }
+  if (!category) {
+    category = guild.channels.cache.find(
+      (c) => c.type === ChannelType.GuildCategory && c.name === '🎫 Tickets'
+    );
+  }
+  if (!category) {
+    category = await guild.channels.create({
+      name: '🎫 Tickets',
+      type: ChannelType.GuildCategory,
+      permissionOverwrites: [
+        {
+          id: guild.roles.everyone,
+          deny: [PermissionFlagsBits.ViewChannel],
+        },
+        {
+          id: STAFF_ROLE_ID,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+        },
+        {
+          id: client.user.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+        },
+      ],
+    });
+  }
+
+  // 2. Créer le salon textuel privé dans la catégorie
+  const channelName = `ticket-${cleanUsername(user.username)}`;
+  const ticketChannel = await guild.channels.create({
+    name: channelName,
+    type: ChannelType.GuildText,
+    parent: category.id,
+    permissionOverwrites: [
+      {
+        id: guild.roles.everyone,
+        deny: [PermissionFlagsBits.ViewChannel],
+      },
+      {
+        id: STAFF_ROLE_ID,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      },
+      {
+        id: client.user.id,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      },
+    ],
+  });
+
+  // 3. Envoyer le récapitulatif dans le salon du ticket
+  const recapEmbed = new EmbedBuilder()
+    .setColor(0x8B0000)
+    .setTitle('📩 Nouveau ticket')
+    .addFields(
+      { name: 'Utilisateur', value: `<@${user.id}> (${user.tag})`, inline: true },
+      { name: 'ID Discord', value: user.id, inline: true },
+      { name: 'Message initial', value: dmMessage.content || '*(aucun contenu texte)*' }
+    )
+    .setThumbnail(user.displayAvatarURL({ dynamic: true }))
+    .setTimestamp();
+
+  await ticketChannel.send({
+    content: `${NOTIFY_USER_ID ? `<@${NOTIFY_USER_ID}>` : `<@&${STAFF_ROLE_ID}>`} — Nouveau ticket de <@${user.id}>`,
+    embeds: [recapEmbed],
+  });
+
+  // 4. Stocker l'association userId → channelId
+  tickets[user.id] = ticketChannel.id;
+  saveTickets(tickets);
+
+  // 5. Répondre à l'utilisateur en DM avec l'embed de confirmation
+  const confirmEmbed = buildSupportEmbed(
+    'Salut !\nMerci pour ton message.\nCelui-ci a été transféré au Staff, s\'il contient des informations manquantes, merci de les compléter.',
+    client.user.displayAvatarURL()
+  );
+
+  try {
+    await user.send({ embeds: [confirmEmbed] });
+  } catch (err) {
+    console.error(`[createTicket] Impossible d'envoyer le DM de confirmation à ${user.tag}:`, err.message);
+  }
+
+  console.log(`[createTicket] Ticket créé : ${channelName} pour ${user.tag}`);
+}
+
+// ── Relay d'un message DM vers le salon existant ─────────────
+/**
+ * Relaie un message DM d'un utilisateur ayant déjà un ticket ouvert
+ * vers le salon correspondant.
+ *
+ * @param {import('discord.js').Message} dmMessage
+ * @param {import('discord.js').Guild} guild
+ * @param {string} channelId
+ */
+async function relayMessageToChannel(dmMessage, guild, channelId) {
+  const user = dmMessage.author;
+  const channel = guild.channels.cache.get(channelId);
+
+  if (!channel) {
+    console.warn(`[relayMessage] Salon introuvable pour l'utilisateur ${user.tag} (channelId: ${channelId})`);
+    return;
+  }
+
+  const relayEmbed = new EmbedBuilder()
+    .setColor(0x2b2d31)
+    .setAuthor({
+      name: `📩 ${user.tag}`,
+      iconURL: user.displayAvatarURL({ dynamic: true }),
+    })
+    .setDescription(dmMessage.content || '*(aucun contenu texte)*')
+    .setTimestamp();
+
+  await channel.send({ embeds: [relayEmbed] });
+  console.log(`[relayMessage] Message de ${user.tag} relayé dans #${channel.name}`);
+}
+
+// ── Commande /r — répondre à l'utilisateur en DM ─────────────
+/**
+ * Gère la commande slash "/r" : envoie un DM à l'utilisateur du ticket
+ * et confirme l'envoi dans le salon.
+ *
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ * @param {Object} tickets
+ */
+async function handleReplyCommand(interaction, tickets) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const channel = interaction.channel;
+
+  // Vérifier que la commande est utilisée dans un salon de ticket
+  const userId = Object.keys(tickets).find((id) => tickets[id] === channel.id);
+  if (!userId) {
+    return interaction.editReply({ content: '❌ Cette commande ne peut être utilisée que dans un salon de ticket.' });
+  }
+
+  const messageText = interaction.options.getString('message');
+
+  // Récupérer l'utilisateur Discord
+  let targetUser;
+  try {
+    targetUser = await client.users.fetch(userId);
+  } catch {
+    return interaction.editReply({ content: '❌ Impossible de récupérer l\'utilisateur lié à ce ticket.' });
+  }
+
+  // Récupérer le membre dans le serveur pour avoir son rôle et pseudo
+  let moderatorLabel = interaction.user.username;
+  try {
+    const guild = client.guilds.cache.get(GUILD_ID);
+    const member = await guild.members.fetch(interaction.user.id);
+    const displayName = member.displayName;
+    // Rôle le plus élevé (hors @everyone)
+    const topRole = member.roles.cache
+      .filter((r) => r.name !== '@everyone')
+      .sort((a, b) => b.position - a.position)
+      .first();
+    const roleLabel = topRole ? topRole.name : null;
+    moderatorLabel = roleLabel
+      ? `**(${roleLabel}) ${displayName}**`
+      : `**${displayName}**`;
+  } catch {
+    moderatorLabel = `**${interaction.user.username}**`;
+  }
+
+  try {
+    await targetUser.send({ content: `${moderatorLabel} : ${messageText}` });
+
+    // Confirmer dans le salon du ticket avec un simple message texte
+    await channel.send({ content: `${moderatorLabel} : ${messageText}` });
+    await interaction.editReply({ content: '✅ Message envoyé avec succès.' });
+  } catch (err) {
+    // Avertir si le DM n'a pas pu être livré
+    const errorEmbed = new EmbedBuilder()
+      .setColor(0xed4245)
+      .setDescription(`⚠️ Impossible d'envoyer le DM à **${targetUser.tag}** (DMs fermés ou bot bloqué).`)
+      .setTimestamp();
+
+    await channel.send({ embeds: [errorEmbed] });
+    await interaction.editReply({ content: '⚠️ Le message n\'a pas pu être délivré à l\'utilisateur.' });
+  }
+}
+
+// ── Commande /close — fermer un ticket ───────────────────────
+/**
+ * Gère la commande slash "/close" : notifie l'utilisateur, supprime
+ * l'association et supprime le salon du ticket.
+ *
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ * @param {Object} tickets
+ */
+async function closeTicket(interaction, tickets) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const channel = interaction.channel;
+
+  const userId = Object.keys(tickets).find((id) => tickets[id] === channel.id);
+  if (!userId) {
+    return interaction.editReply({ content: '❌ Ce salon n\'est pas un ticket actif.' });
+  }
+
+  // Notifier l'utilisateur en DM
+  let targetUser;
+  try {
+    targetUser = await client.users.fetch(userId);
+    const closeEmbed = buildSupportEmbed(
+      'Ton ticket a été fermé par le Staff.\nSi tu as d\'autres questions, n\'hésite pas à nous contacter à nouveau.',
+      client.user.displayAvatarURL()
+    );
+    await targetUser.send({ embeds: [closeEmbed] });
+  } catch {
+    console.warn(`[closeTicket] DM de fermeture non livré à l'userId ${userId}`);
+  }
+
+  // Supprimer l'association du stockage
+  delete tickets[userId];
+  saveTickets(tickets);
+
+  // Confirmer puis supprimer le salon après un court délai
+  await interaction.editReply({ content: '✅ Ticket fermé. Le salon sera supprimé dans 5 secondes.' });
+
+  setTimeout(async () => {
+    try {
+      await channel.delete('Ticket fermé par le Staff');
+    } catch (err) {
+      console.error('[closeTicket] Erreur lors de la suppression du salon:', err.message);
+    }
+  }, 5000);
+
+  console.log(`[closeTicket] Ticket fermé pour userId ${userId} par ${interaction.user.tag}`);
+}
+
+// ── Événements Discord ────────────────────────────────────────
+
+client.once('ready', async () => {
+  console.log(`[Bot] Connecté en tant que ${client.user.tag}`);
+  console.log(`[Bot] Prêt ! Guild cible : ${GUILD_ID}`);
+  await checkAndAnnounceNouveaute();
+});
+
+// Réception des messages (DMs uniquement)
+client.on('messageCreate', async (message) => {
+  try {
+    // Ignorer les messages du bot lui-même et des autres bots
+    if (message.author.bot) return;
+
+    // Traiter uniquement les messages privés (DM)
+    if (message.channel.type !== ChannelType.DM) return;
+
+    const tickets = loadTickets();
+    const guild = await client.guilds.fetch(GUILD_ID).catch(() => null);
+
+    if (!guild) {
+      console.error('[messageCreate] Guild introuvable. Vérifiez GUILD_ID.');
+      return;
+    }
+
+    // Assurer que le cache du guild est peuplé
+    await guild.channels.fetch();
+
+    if (tickets[message.author.id]) {
+      // Ticket déjà ouvert → relayer le message dans le salon existant
+      await relayMessageToChannel(message, guild, tickets[message.author.id]);
+    } else {
+      // Aucun ticket ouvert → en créer un nouveau
+      await createTicket(message, guild, tickets);
+    }
+  } catch (err) {
+    console.error('[messageCreate] Erreur non gérée :', err.message);
+  }
+});
+
+// ── Commande /musique — rend muet un utilisateur 1 min ───────
+/**
+ * Applique un timeout de 60s à l'utilisateur et lui envoie un DM.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleMusiqueCommand(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const targetUser = interaction.options.getUser('utilisateur');
+  const guild = client.guilds.cache.get(GUILD_ID);
+
+  let member;
+  try {
+    member = await guild.members.fetch(targetUser.id);
+  } catch {
+    return interaction.editReply({ content: `❌ Impossible de trouver **${targetUser.tag}** sur le serveur.` });
+  }
+
+  // Appliquer le mute vocal serveur (micro coupé dans tous les salons vocaux)
+  try {
+    await member.edit({ mute: true });
+  } catch (err) {
+    return interaction.editReply({ content: `❌ Impossible de rendre muet **${targetUser.tag}** (permissions insuffisantes ou utilisateur hors vocal ?).` });
+  }
+
+  await interaction.editReply({ content: `🔇 **${targetUser.tag}** est rendu muet sur le serveur pendant 1 minute.` });
+  console.log(`[musique] ${targetUser.tag} mute vocal 60s par ${interaction.user.tag}`);
+
+  // Lever le mute automatiquement après 60 secondes
+  setTimeout(async () => {
+    try {
+      await member.edit({ mute: false });
+      console.log(`[musique] ${targetUser.tag} unmute automatique après 60s`);
+    } catch {
+      // L'utilisateur a peut-être quitté le vocal entre-temps
+    }
+  }, 60 * 1000);
+}
+
+// ── Commande /son ─────────────────────────────────────────────
+/**
+ * Rend sourd (server deafen) un utilisateur pendant 60s dans les salons vocaux.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleSonCommand(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const targetUser = interaction.options.getUser('utilisateur');
+  const guild = client.guilds.cache.get(GUILD_ID);
+
+  let member;
+  try {
+    member = await guild.members.fetch(targetUser.id);
+  } catch {
+    return interaction.editReply({ content: `❌ Impossible de trouver **${targetUser.tag}** sur le serveur.` });
+  }
+
+  // Appliquer le deafen vocal serveur (plus de son pendant 60s)
+  try {
+    await member.edit({ deaf: true });
+  } catch (err) {
+    return interaction.editReply({ content: `❌ Impossible de rendre sourd **${targetUser.tag}** (permissions insuffisantes ou utilisateur hors vocal ?).` });
+  }
+
+  await interaction.editReply({ content: `🔈 **${targetUser.tag}** est rendu sourd sur le serveur pendant 1 minute.` });
+  console.log(`[son] ${targetUser.tag} deafen vocal 60s par ${interaction.user.tag}`);
+
+  // Lever le deafen automatiquement après 60 secondes
+  setTimeout(async () => {
+    try {
+      await member.edit({ deaf: false });
+      console.log(`[son] ${targetUser.tag} undeafen automatique après 60s`);
+    } catch {
+      // L'utilisateur a peut-être quitté le vocal entre-temps
+    }
+  }, 60 * 1000);
+}
+
+// ── Commandes /rolereact-* ──────────────────────────────────────
+/**
+ * Crée (ou recrée) le panneau de rôles-réactions dans le salon courant.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleRoleReactSetupCommand(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const config = loadRoleReactions();
+  const embed = buildRoleReactEmbed(config);
+
+  const message = await interaction.channel.send({ embeds: [embed] });
+
+  // Réagir avec les emojis déjà configurés (au cas où le panneau est recréé)
+  for (const emoji of Object.keys(config.roles)) {
+    try {
+      await message.react(emoji);
+    } catch {
+      // Emoji invalide — ignorer
+    }
+  }
+
+  config.channelId = message.channel.id;
+  config.messageId = message.id;
+  saveRoleReactions(config);
+
+  await interaction.editReply({ content: '✅ Panneau de rôles-réactions créé dans ce salon.' });
+}
+
+/**
+ * Ajoute un jeu (emoji + rôle) au panneau existant.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleRoleReactAddCommand(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const config = loadRoleReactions();
+  if (!config.messageId) {
+    return interaction.editReply({ content: '❌ Aucun panneau n\'existe encore. Utilise `/rolereact-setup` d\'abord.' });
+  }
+
+  const emoji = interaction.options.getString('emoji');
+  const role = interaction.options.getRole('role');
+  const label = interaction.options.getString('label');
+
+  config.roles[emoji] = { roleId: role.id, label };
+  saveRoleReactions(config);
+
+  try {
+    const channel = await client.channels.fetch(config.channelId);
+    const message = await channel.messages.fetch(config.messageId);
+    await message.edit({ embeds: [buildRoleReactEmbed(config)] });
+    await message.react(emoji);
+  } catch (err) {
+    return interaction.editReply({ content: `❌ Impossible de mettre à jour le panneau : ${err.message}` });
+  }
+
+  await interaction.editReply({ content: `✅ **${label}** (${emoji}) ajouté — associé au rôle <@&${role.id}>.` });
+}
+
+/**
+ * Retire un jeu du panneau existant.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleRoleReactRemoveCommand(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const config = loadRoleReactions();
+  const emoji = interaction.options.getString('emoji');
+
+  if (!config.roles[emoji]) {
+    return interaction.editReply({ content: `❌ Aucun jeu n'est associé à ${emoji}.` });
+  }
+
+  delete config.roles[emoji];
+  saveRoleReactions(config);
+
+  try {
+    const channel = await client.channels.fetch(config.channelId);
+    const message = await channel.messages.fetch(config.messageId);
+    await message.edit({ embeds: [buildRoleReactEmbed(config)] });
+    const reaction = message.reactions.cache.get(emoji);
+    if (reaction) await reaction.remove();
+  } catch (err) {
+    return interaction.editReply({ content: `❌ Impossible de mettre à jour le panneau : ${err.message}` });
+  }
+
+  await interaction.editReply({ content: `✅ ${emoji} retiré du panneau.` });
+}
+
+// ── Commande /avatar ───────────────────────────────────────────
+/**
+ * Affiche la photo de profil de l'utilisateur ciblé.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleAvatarCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+  const avatarUrl = targetUser.displayAvatarURL({ size: 1024, extension: 'png', forceStatic: false });
+
+  const { EmbedBuilder } = require('discord.js');
+  const embed = new EmbedBuilder()
+    .setTitle(`Avatar de ${targetUser.username}`)
+    .setImage(avatarUrl)
+    .setColor(0x5865f2);
+
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+}
+
+// ── Commande /clear — Vide le salon (clone + suppression) ────
+/**
+ * Demande confirmation avant de vider le salon courant.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleClearCommand(interaction) {
+  const oldChannel = interaction.channel;
+  if (!oldChannel || oldChannel.type !== ChannelType.GuildText) {
+    return interaction.reply({ content: '❌ Cette commande ne fonctionne que dans un salon textuel.', flags: MessageFlags.Ephemeral });
+  }
+
+  const confirmRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`clear-confirm-${interaction.user.id}`)
+      .setLabel('Confirmer')
+      .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId(`clear-cancel-${interaction.user.id}`)
+      .setLabel('Annuler')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  await interaction.reply({
+    content: `⚠️ Es-tu sûr de vouloir vider **#${oldChannel.name}** ? Tous les messages seront définitivement perdus.`,
+    components: [confirmRow],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+/**
+ * Vide entièrement un salon en le clonant (mêmes paramètres,
+ * permissions et position) puis en supprimant l'original. Le nouveau
+ * salon ne contient donc plus aucun message.
+ * @param {import('discord.js').ButtonInteraction} interaction
+ */
+async function executeClear(interaction) {
+  await interaction.update({ content: '⏳ Vidage du salon en cours...', components: [] });
+
+  const oldChannel = interaction.channel;
+
+  try {
+    const newChannel = await oldChannel.clone({
+      reason: `Salon vidé par ${interaction.user.tag} via /clear`,
+    });
+    await newChannel.setPosition(oldChannel.position);
+    await oldChannel.delete(`Salon vidé par ${interaction.user.tag} via /clear`);
+
+    await newChannel.send({ content: `🧹 Salon vidé par **${interaction.user.tag}**.` });
+    console.log(`[clear] Salon #${oldChannel.name} vidé par ${interaction.user.tag}`);
+  } catch (err) {
+    console.error('[clear] Erreur lors du vidage du salon :', err.message);
+  }
+}
+
+// ── Commande /rappel — Ping l'auteur après un délai ──────────
+/**
+ * Planifie un rappel : après le délai indiqué, ping l'auteur de la
+ * commande dans le même salon avec la raison fournie.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleRappelCommand(interaction) {
+  const minutes = interaction.options.getInteger('temps');
+  const raison = interaction.options.getString('raison');
+  const channel = interaction.channel;
+
+  await interaction.reply({
+    content: `⏰ Rappel programmé dans **${minutes} minute${minutes > 1 ? 's' : ''}** : "${raison}"`,
+    flags: MessageFlags.Ephemeral,
+  });
+
+  setTimeout(async () => {
+    try {
+      await channel.send({ content: `⏰ <@${interaction.user.id}> Rappel : ${raison}` });
+    } catch (err) {
+      console.error('[rappel] Erreur lors de l\'envoi du rappel :', err.message);
+    }
+  }, minutes * 60 * 1000);
+}
+
+// ── Commande /IPL ─────────────────────────────────────────────
+/**
+ * Répond avec une explication sur les IPL dans GTA V / RAGE MP.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleIplCommand(interaction) {
+  await interaction.reply({
+    content: `Un IPL (Interior Placement Loader) est un fichier interne à GTA V qui dit au jeu "charge cet intérieur en mémoire".
+
+Par défaut, GTA V ne charge pas tous les intérieurs en même temps pour économiser les ressources. Les appartements, bunkers, bureaux, etc. sont invisibles et inaccessibles jusqu'à ce que le jeu reçoive l'instruction de les charger.
+
+En appelant un IPL dans ton code RAGE MP, tu "actives" l'intérieur : il apparaît dans le monde et les joueurs peuvent y entrer. Sans ça, le lieu n'existe tout simplement pas dans la session.
+https://wiki.rage.mp/wiki/Interiors_and_Locations`,
+  });
+}
+
+// ── Commande /open — ouvrir un ticket vers un utilisateur ────
+/**
+ * Crée un ticket initié par le staff et DM l'utilisateur ciblé.
+ *
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ * @param {Object} tickets
+ */
+async function handleOpenCommand(interaction, tickets) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  const targetUser = interaction.options.getUser('utilisateur');
+  const messageText = interaction.options.getString('message');
+  const guild = client.guilds.cache.get(GUILD_ID);
+
+  // Vérifier qu'un ticket n'est pas déjà ouvert pour cet utilisateur
+  if (tickets[targetUser.id]) {
+    const existingChannel = guild.channels.cache.get(tickets[targetUser.id]);
+    return interaction.editReply({
+      content: `⚠️ Un ticket est déjà ouvert pour **${targetUser.tag}** : <#${existingChannel?.id ?? tickets[targetUser.id]}>.`,
+    });
+  }
+
+  // Récupérer le label du modérateur (rôle + pseudo)
+  let moderatorLabel = `**${interaction.user.username}**`;
+  try {
+    const member = await guild.members.fetch(interaction.user.id);
+    const displayName = member.displayName;
+    const topRole = member.roles.cache
+      .filter((r) => r.name !== '@everyone')
+      .sort((a, b) => b.position - a.position)
+      .first();
+    moderatorLabel = topRole
+      ? `**(${topRole.name}) ${displayName}**`
+      : `**${displayName}**`;
+  } catch { /* conserve le fallback */ }
+
+  // Créer la catégorie / le salon de ticket
+  let category;
+  if (TICKET_CATEGORY_ID) category = guild.channels.cache.get(TICKET_CATEGORY_ID);
+  if (!category) {
+    category = guild.channels.cache.find(
+      (c) => c.type === ChannelType.GuildCategory && c.name === '▬▬▬🎫 Tickets ▬▬▬'
+    );
+  }
+  if (!category) {
+    category = await guild.channels.create({
+      name: '▬▬▬🎫 Tickets ▬▬▬',
+      type: ChannelType.GuildCategory,
+      permissionOverwrites: [
+        { id: guild.roles.everyone, deny: [PermissionFlagsBits.ViewChannel] },
+        { id: STAFF_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+      ],
+    });
+  }
+
+  const channelName = `ticket-${cleanUsername(targetUser.username)}`;
+  const ticketChannel = await guild.channels.create({
+    name: channelName,
+    type: ChannelType.GuildText,
+    parent: category.id,
+    permissionOverwrites: [
+      { id: guild.roles.everyone, deny: [PermissionFlagsBits.ViewChannel] },
+      { id: STAFF_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+      { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+    ],
+  });
+
+  // Récapitulatif dans le salon du ticket
+  const recapEmbed = new EmbedBuilder()
+    .setColor(0x8B0000)
+    .setTitle('📤 Ticket ouvert par le Staff')
+    .addFields(
+      { name: 'Utilisateur contacté', value: `<@${targetUser.id}> (${targetUser.tag})`, inline: true },
+      { name: 'Ouvert par', value: `<@${interaction.user.id}>`, inline: true },
+      { name: 'Message initial', value: messageText }
+    )
+    .setThumbnail(targetUser.displayAvatarURL({ dynamic: true }))
+    .setTimestamp();
+
+  await ticketChannel.send({
+    content: `${NOTIFY_USER_ID ? `<@${NOTIFY_USER_ID}>` : `<@&${STAFF_ROLE_ID}>`} — Ticket ouvert vers <@${targetUser.id}>`,
+    embeds: [recapEmbed],
+  });
+
+  // Stocker l'association
+  tickets[targetUser.id] = ticketChannel.id;
+  saveTickets(tickets);
+
+  // DM à l'utilisateur ciblé — message du staff + embed de confirmation
+  try {
+    const confirmEmbed = buildSupportEmbed(
+      'Salut !\nUn membre du Staff t\'a contacté. Voici son message ci-dessous.',
+      client.user.displayAvatarURL()
+    );
+    await targetUser.send({ embeds: [confirmEmbed] });
+    await targetUser.send({ content: `${moderatorLabel} : ${messageText}` });
+  } catch {
+    await ticketChannel.send({ content: `⚠️ Impossible d'envoyer le DM à **${targetUser.tag}** (DMs fermés ou bot bloqué).` });
+  }
+
+  await interaction.editReply({ content: `✅ Ticket créé dans <#${ticketChannel.id}> et DM envoyé à **${targetUser.tag}**.` });
+  console.log(`[openTicket] Ticket ouvert par ${interaction.user.tag} vers ${targetUser.tag}`);
+}
+
+// ── Annonce automatique des nouveautés (CHANGELOG.md) ────────
+/**
+ * Parse le fichier CHANGELOG.md et retourne la liste des entrées
+ * sous la forme [{ version, date, items: string[] }], triées de
+ * la plus récente à la plus ancienne (ordre du fichier).
+ */
+function parseChangelog() {
+  const CHANGELOG_FILE = path.join(__dirname, 'CHANGELOG.md');
+  let content;
+  try {
+    content = fs.readFileSync(CHANGELOG_FILE, 'utf-8');
+  } catch {
+    return [];
+  }
+
+  const entries = [];
+  const blocks = content.split(/^## /m).slice(1);
+
+  for (const block of blocks) {
+    const [headerLine, ...rest] = block.split('\n');
+    const match = headerLine.match(/^([^\s]+)\s*-\s*(.+)$/);
+    if (!match) continue;
+
+    const [, version, date] = match;
+    const items = rest
+      .filter((line) => line.trim().startsWith('-'))
+      .map((line) => line.trim().replace(/^-\s*/, ''));
+
+    entries.push({ version: version.trim(), date: date.trim(), items });
+  }
+
+  return entries;
+}
+
+/**
+ * Compare la dernière version du CHANGELOG à la dernière version
+ * annoncée (stockée dans logConfig.json). Si une nouvelle version
+ * est détectée, publie automatiquement l'annonce dans #logs.
+ */
+async function checkAndAnnounceNouveaute() {
+  const entries = parseChangelog();
+  if (entries.length === 0) return;
+
+  const latest = entries[0];
+  const logConfig = loadLogConfig();
+
+  if (logConfig.lastAnnouncedVersion === latest.version) return;
+  if (!logConfig.logChannelId) return;
+
+  try {
+    const logChannel = await client.channels.fetch(logConfig.logChannelId);
+    const embed = new EmbedBuilder()
+      .setTitle(`🚀 Nouveauté — v${latest.version}`)
+      .setDescription(latest.items.length > 0 ? latest.items.map((i) => `• ${i}`).join('\n') : 'Mise à jour du bot.')
+      .setColor(0x5865f2)
+      .setFooter({ text: `Publié le ${latest.date}` })
+      .setTimestamp();
+
+    await logChannel.send({ embeds: [embed] });
+    console.log(`[nouveaute] Annonce automatique publiée pour la version ${latest.version}`);
+
+    saveLogConfig({ ...logConfig, lastAnnouncedVersion: latest.version });
+  } catch (err) {
+    console.error('[nouveaute] Erreur lors de l\'annonce automatique :', err.message);
+  }
+}
+
+// Réception des interactions (commandes slash)
+client.on('interactionCreate', async (interaction) => {
+  try {
+    if (interaction.isButton()) {
+      const [action, type, userId] = interaction.customId.split('-');
+      if (action !== 'clear') return;
+
+      if (interaction.user.id !== userId) {
+        return interaction.reply({ content: '❌ Seule la personne ayant lancé la commande peut confirmer.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (type === 'confirm') {
+        await executeClear(interaction);
+      } else if (type === 'cancel') {
+        await interaction.update({ content: '❌ Vidage annulé.', components: [] });
+      }
+      return;
+    }
+
+    if (!interaction.isChatInputCommand()) return;
+
+    const tickets = loadTickets();
+
+    if (interaction.commandName === 'r') {
+      await handleReplyCommand(interaction, tickets);
+    } else if (interaction.commandName === 'close') {
+      await closeTicket(interaction, tickets);
+    } else if (interaction.commandName === 'open') {
+      await handleOpenCommand(interaction, tickets);
+    } else if (interaction.commandName === 'musique') {
+      await handleMusiqueCommand(interaction);
+    } else if (interaction.commandName === 'son') {
+      await handleSonCommand(interaction);
+    } else if (interaction.commandName === 'ipl') {
+      await handleIplCommand(interaction);
+    } else if (interaction.commandName === 'avatar') {
+      await handleAvatarCommand(interaction);
+    } else if (interaction.commandName === 'rolereact-setup') {
+      await handleRoleReactSetupCommand(interaction);
+    } else if (interaction.commandName === 'rolereact-add') {
+      await handleRoleReactAddCommand(interaction);
+    } else if (interaction.commandName === 'rolereact-remove') {
+      await handleRoleReactRemoveCommand(interaction);
+    } else if (interaction.commandName === 'clear') {
+      await handleClearCommand(interaction);
+    } else if (interaction.commandName === 'rappel') {
+      await handleRappelCommand(interaction);
+    }
+  } catch (err) {
+    console.error('[interactionCreate] Erreur non gérée :', err.message);
+  }
+});
+
+// Empêcher le bot de crasher sur des erreurs non gérées
+process.on('unhandledRejection', (err) => {
+  console.error('[unhandledRejection]', err?.message ?? err);
+});
+
+client.on('error', (err) => {
+  console.error('[client error]', err.message);
+});
+
+// ── Rôles-réactions : attribution / retrait automatique ──────
+/**
+ * Gère l'ajout ou le retrait d'une réaction sur le panneau de rôles-réactions.
+ * @param {import('discord.js').MessageReaction} reaction
+ * @param {import('discord.js').User} user
+ * @param {'add' | 'remove'} action
+ */
+async function handleRoleReaction(reaction, user, action) {
+  if (user.bot) return;
+
+  const config = loadRoleReactions();
+  if (!config.messageId || reaction.message.id !== config.messageId) return;
+
+  // Résoudre les partials (réaction/message non mis en cache)
+  try {
+    if (reaction.partial) await reaction.fetch();
+  } catch {
+    return;
+  }
+
+  const emojiKey = reaction.emoji.id
+    ? `<:${reaction.emoji.name}:${reaction.emoji.id}>`
+    : reaction.emoji.name;
+  const roleEntry = config.roles[emojiKey];
+  if (!roleEntry) return;
+
+  try {
+    const guild = client.guilds.cache.get(GUILD_ID);
+    const member = await guild.members.fetch(user.id);
+    if (action === 'add') {
+      await member.roles.add(roleEntry.roleId);
+    } else {
+      await member.roles.remove(roleEntry.roleId);
+    }
+  } catch (err) {
+    console.error('[rolereact] Erreur lors de la mise à jour du rôle :', err.message);
+  }
+}
+
+client.on('messageReactionAdd', (reaction, user) => handleRoleReaction(reaction, user, 'add'));
+client.on('messageReactionRemove', (reaction, user) => handleRoleReaction(reaction, user, 'remove'));
+
+// ── Connexion du bot ──────────────────────────────────────────
+client.login(DISCORD_TOKEN).catch((err) => {
+  console.error('[Bot] Échec de connexion :', err.message);
+  process.exit(1);
+});
