@@ -174,6 +174,10 @@ const commands = [
         .setDescription('La raison de l\'avertissement')
         .setRequired(true)
     )
+  // /personnalisation — Change le nom, l'avatar ou la bannière du bot (admin seulement)
+  new SlashCommandBuilder()
+    .setName('personnalisation')
+    .setDescription('Changer le nom, l\'avatar ou la bannière du bot')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 ].map((cmd) => cmd.toJSON());
 
