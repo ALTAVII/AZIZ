@@ -4,6 +4,7 @@
 // ============================================================
 
 require('dotenv').config();
+require('./deploy-commands.js'); // Déploie les commandes slash à chaque démarrage
 
 const {
   Client,
