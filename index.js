@@ -727,6 +727,33 @@ async function handleRappelCommand(interaction) {
   }, minutes * 60 * 1000);
 }
 
+// ── Commande /warn ────────────────────────────────────────────
+/**
+ * Avertit un utilisateur par DM.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleWarnCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+  const reason = interaction.options.getString('raison');
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const embed = new EmbedBuilder()
+      .setColor('#FFA500')
+      .setTitle('⚠️ Avertissement')
+      .setDescription(`Vous avez reçu un avertissement sur le serveur **${interaction.guild.name}**.`)
+      .addFields({ name: 'Raison', value: reason })
+      .setTimestamp();
+
+    await targetUser.send({ embeds: [embed] });
+    await interaction.editReply({ content: `✅ L'utilisateur ${targetUser.tag} a été averti en DM pour : **${reason}**` });
+  } catch (error) {
+    console.error('[warn] Erreur lors de l\'envoi du DM :', error);
+    await interaction.editReply({ content: `❌ Impossible d'envoyer un DM à ${targetUser.tag}. Il a peut-être bloqué les messages privés.` });
+  }
+}
+
 // ── Commande /IPL ─────────────────────────────────────────────
 /**
  * Répond avec une explication sur les IPL dans GTA V / RAGE MP.
@@ -962,6 +989,8 @@ client.on('interactionCreate', async (interaction) => {
       await handleClearCommand(interaction);
     } else if (interaction.commandName === 'rappel') {
       await handleRappelCommand(interaction);
+    } else if (interaction.commandName === 'warn') {
+      await handleWarnCommand(interaction);
     }
   } catch (err) {
     console.error('[interactionCreate] Erreur non gérée :', err.message);
