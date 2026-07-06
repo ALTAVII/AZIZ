@@ -289,7 +289,7 @@ async function relayMessageToChannel(dmMessage, guild, channelId) {
 
   if (!channel) {
     console.warn(`[relayMessage] Salon introuvable pour l'utilisateur ${user.tag} (channelId: ${channelId})`);
-    return;
+    return false;
   }
 
   const relayEmbed = new EmbedBuilder()
@@ -303,6 +303,7 @@ async function relayMessageToChannel(dmMessage, guild, channelId) {
 
   await channel.send({ embeds: [relayEmbed] });
   console.log(`[relayMessage] Message de ${user.tag} relayé dans #${channel.name}`);
+  return true;
 }
 
 // ── Commande /r — répondre à l'utilisateur en DM ─────────────
@@ -450,7 +451,13 @@ client.on('messageCreate', async (message) => {
 
     if (tickets[message.author.id]) {
       // Ticket déjà ouvert → relayer le message dans le salon existant
-      await relayMessageToChannel(message, guild, tickets[message.author.id]);
+      const success = await relayMessageToChannel(message, guild, tickets[message.author.id]);
+      if (!success) {
+        // Le salon a été supprimé manuellement, on nettoie et recrée un ticket
+        delete tickets[message.author.id];
+        saveTickets(tickets);
+        await createTicket(message, guild, tickets);
+      }
     } else {
       // Aucun ticket ouvert → en créer un nouveau
       await createTicket(message, guild, tickets);
