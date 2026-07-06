@@ -173,7 +173,7 @@ const commands = [
         .setName('raison')
         .setDescription('La raison de l\'avertissement')
         .setRequired(true)
-    )
+    ),
   // /personnalisation — Change le nom, l'avatar ou la bannière du bot (admin seulement)
   new SlashCommandBuilder()
     .setName('personnalisation')
