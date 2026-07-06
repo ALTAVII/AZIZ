@@ -168,7 +168,7 @@ function cleanUsername(username) {
 function buildSupportEmbed(description, botAvatarURL) {
   return new EmbedBuilder()
     .setAuthor({
-      name: "Dictature de l'Élite Support",
+      name: "Aziz",
       iconURL: botAvatarURL,
     })
     .setColor(0x8B0000) // Rouge bordeaux
