@@ -2,6 +2,12 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.8.0 - 2026-07-06 par @iamk7l
+- Mise à jour visuelle du profil du bot : Ajout de la nouvelle bannière personnalisée.
+
+## 1.7.0 - 2026-07-06 par @iamk7l
+- Modification du nom du bot : il s'appelle désormais "Aziz" dans les embeds et sur le serveur Discord.
+
 ## 1.6.0 - 2026-07-06 par @iamk7l
 - L'annonce des nouveautés supporte désormais l'affichage de l'auteur de la mise à jour (via le "par [nom]" dans le titre).
 - Simplification des embeds de tickets.
