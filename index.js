@@ -878,6 +878,123 @@ async function handleOpenCommand(interaction, tickets) {
   console.log(`[openTicket] Ticket ouvert par ${interaction.user.tag} vers ${targetUser.tag}`);
 }
 
+// ── Commande /personnalisation — nom / avatar / bannière du bot ─
+/**
+ * Affiche 3 boutons (Nom / Avatar / Bannière). Le clic sur un bouton
+ * ouvre une fenêtre de 30 secondes pour envoyer la valeur souhaitée.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handlePersonnalisationCommand(interaction) {
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`perso-nom-${interaction.user.id}`)
+      .setLabel('Nom')
+      .setEmoji('📛')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`perso-avatar-${interaction.user.id}`)
+      .setLabel('Avatar')
+      .setEmoji('🖼️')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`perso-banniere-${interaction.user.id}`)
+      .setLabel('Bannière')
+      .setEmoji('🎨')
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  await interaction.reply({
+    content: 'Que veux-tu modifier ?',
+    components: [row],
+    flags: MessageFlags.Ephemeral,
+  });
+}
+
+/**
+ * Télécharge un fichier depuis une URL (CDN Discord) et retourne un Buffer.
+ * @param {string} url
+ * @returns {Promise<Buffer>}
+ */
+async function downloadImageBuffer(url) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Téléchargement de l'image échoué (HTTP ${response.status})`);
+  }
+  const arrayBuffer = await response.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+/**
+ * Gère le clic sur l'un des 3 boutons de /personnalisation : attend
+ * 30 secondes une réponse de l'admin dans le salon (texte pour le nom,
+ * pièce jointe PNG/GIF pour l'avatar/la bannière) puis applique le
+ * changement automatiquement.
+ * @param {import('discord.js').ButtonInteraction} interaction
+ * @param {'nom' | 'avatar' | 'banniere'} type
+ */
+async function handlePersonnalisationChoice(interaction, type) {
+  const promptText = type === 'nom'
+    ? '✏️ Envoie le **nouveau nom** du bot dans ce salon (tu as 30 secondes).'
+    : '🖼️ Envoie l\'image (**PNG** ou **GIF**) souhaitée dans ce salon (tu as 30 secondes).';
+
+  await interaction.update({ content: promptText, components: [] });
+
+  const collected = await interaction.channel.awaitMessages({
+    filter: (m) => m.author.id === interaction.user.id,
+    max: 1,
+    time: 30_000,
+  });
+
+  const msg = collected.first();
+  if (!msg) {
+    return interaction.followUp({ content: '⏳ Temps écoulé, aucune modification appliquée.', flags: MessageFlags.Ephemeral });
+  }
+
+  msg.delete().catch(() => {}); // Nettoie le salon (échoue silencieusement si permission manquante)
+
+  try {
+    if (type === 'nom') {
+      const newName = msg.content.trim();
+      if (!newName) throw new Error('Le nom envoyé est vide.');
+
+      await client.user.setUsername(newName);
+      await interaction.followUp({ content: `✅ Nom du bot changé en **${newName}**.` });
+      console.log(`[personnalisation] Nom changé en "${newName}" par ${interaction.user.tag}`);
+    } else {
+      const attachment = msg.attachments.first();
+      const validExt  = attachment && /\.(png|gif)$/i.test(attachment.name || '');
+      const validType = attachment && ['image/png', 'image/gif'].includes(attachment.contentType);
+
+      if (!attachment || (!validExt && !validType)) {
+        throw new Error('Aucune image PNG ou GIF valide n\'a été reçue.');
+      }
+
+      const buffer = await downloadImageBuffer(attachment.url);
+
+      if (type === 'avatar') {
+        await client.user.setAvatar(buffer);
+        await interaction.followUp({ content: '✅ Avatar du bot mis à jour.' });
+        console.log(`[personnalisation] Avatar changé par ${interaction.user.tag}`);
+      } else {
+        await client.user.setBanner(buffer);
+        await interaction.followUp({ content: '✅ Bannière du bot mise à jour.' });
+        console.log(`[personnalisation] Bannière changée par ${interaction.user.tag}`);
+      }
+    }
+  } catch (err) {
+    console.error('[personnalisation] Erreur :', err.message);
+
+    let errorMessage = `❌ Échec de la modification : ${err.message}`;
+    if (err.message.includes('USERNAME_TOO_MANY_REQUESTS')) {
+      errorMessage = '❌ Discord limite les changements de nom à quelques fois par heure. Réessaie plus tard.';
+    } else if (err.code === 50035) {
+      errorMessage = '❌ Discord a refusé le fichier (format invalide, ou changement trop fréquent).';
+    }
+
+    await interaction.followUp({ content: errorMessage, flags: MessageFlags.Ephemeral });
+  }
+}
+
 // ── Annonce automatique des nouveautés (CHANGELOG.md) ────────
 /**
  * Parse le fichier CHANGELOG.md et retourne la liste des entrées
@@ -955,17 +1072,25 @@ client.on('interactionCreate', async (interaction) => {
   try {
     if (interaction.isButton()) {
       const [action, type, userId] = interaction.customId.split('-');
-      if (action !== 'clear') return;
 
       if (interaction.user.id !== userId) {
-        return interaction.reply({ content: '❌ Seule la personne ayant lancé la commande peut confirmer.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: '❌ Seule la personne ayant lancé la commande peut interagir.', flags: MessageFlags.Ephemeral });
       }
 
-      if (type === 'confirm') {
-        await executeClear(interaction);
-      } else if (type === 'cancel') {
-        await interaction.update({ content: '❌ Vidage annulé.', components: [] });
+      if (action === 'clear') {
+        if (type === 'confirm') {
+          await executeClear(interaction);
+        } else if (type === 'cancel') {
+          await interaction.update({ content: '❌ Vidage annulé.', components: [] });
+        }
+        return;
       }
+
+      if (action === 'perso') {
+        await handlePersonnalisationChoice(interaction, type);
+        return;
+      }
+
       return;
     }
 
@@ -999,6 +1124,8 @@ client.on('interactionCreate', async (interaction) => {
       await handleRappelCommand(interaction);
     } else if (interaction.commandName === 'warn') {
       await handleWarnCommand(interaction);
+    } else if (interaction.commandName === 'personnalisation') {
+      await handlePersonnalisationCommand(interaction);
     }
   } catch (err) {
     console.error('[interactionCreate] Erreur non gérée :', err.message);
