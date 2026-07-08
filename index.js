@@ -17,7 +17,10 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  AttachmentBuilder,
 } = require('discord.js');
+
+const sharp = require('sharp');
 
 const express = require('express');
 const fs = require('fs');
@@ -995,6 +998,40 @@ async function handlePersonnalisationChoice(interaction, type) {
   }
 }
 
+// ── Commande /png-to-gif — Convertit une image PNG en GIF ────
+/**
+ * Convertit la pièce jointe PNG fournie en fichier GIF (statique,
+ * une seule frame) et la renvoie. Traitement local via `sharp`,
+ * quelques millisecondes pour une image de la taille d'un avatar.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handlePngToGifCommand(interaction) {
+  const attachment = interaction.options.getAttachment('image');
+
+  const validExt  = attachment && /\.png$/i.test(attachment.name || '');
+  const validType = attachment && attachment.contentType === 'image/png';
+
+  if (!attachment || (!validExt && !validType)) {
+    return interaction.reply({ content: '❌ Merci d\'envoyer un fichier PNG.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply();
+
+  try {
+    const inputBuffer = await downloadImageBuffer(attachment.url);
+    const gifBuffer = await sharp(inputBuffer).gif().toBuffer();
+
+    const outputName = attachment.name.replace(/\.png$/i, '.gif');
+    const file = new AttachmentBuilder(gifBuffer, { name: outputName });
+
+    await interaction.editReply({ content: '✅ Conversion terminée !', files: [file] });
+    console.log(`[png-to-gif] Conversion effectuée par ${interaction.user.tag}`);
+  } catch (err) {
+    console.error('[png-to-gif] Erreur :', err.message);
+    await interaction.editReply({ content: `❌ Échec de la conversion : ${err.message}` });
+  }
+}
+
 // ── Annonce automatique des nouveautés (CHANGELOG.md) ────────
 /**
  * Parse le fichier CHANGELOG.md et retourne la liste des entrées
@@ -1126,6 +1163,8 @@ client.on('interactionCreate', async (interaction) => {
       await handleWarnCommand(interaction);
     } else if (interaction.commandName === 'personnalisation') {
       await handlePersonnalisationCommand(interaction);
+    } else if (interaction.commandName === 'png-to-gif') {
+      await handlePngToGifCommand(interaction);
     }
   } catch (err) {
     console.error('[interactionCreate] Erreur non gérée :', err.message);
