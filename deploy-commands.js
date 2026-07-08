@@ -50,7 +50,7 @@ const commands = [
   // /son @user — Envoie "GOTAGA A DIT SON !!!" en DM (admin seulement)
   new SlashCommandBuilder()
     .setName('son')
-    .setDescription('GOTAGA A DIT SON !!!')
+    .setDescription('Met en sourdine un utilisateur pendant 1 minute')
     .addUserOption((option) =>
       option
         .setName('utilisateur')
