@@ -179,6 +179,17 @@ const commands = [
     .setName('personnalisation')
     .setDescription('Changer le nom, l\'avatar ou la bannière du bot')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+  // /png-to-gif image — Convertit un fichier PNG envoyé en fichier GIF
+  new SlashCommandBuilder()
+    .setName('png-to-gif')
+    .setDescription('Convertit une image PNG en GIF')
+    .addAttachmentOption((option) =>
+      option
+        .setName('image')
+        .setDescription('Le fichier PNG à convertir')
+        .setRequired(true)
+    ),
 ].map((cmd) => cmd.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
