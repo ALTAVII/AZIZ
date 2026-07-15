@@ -507,8 +507,8 @@ async function handleStopCommand(interaction) {
     clearTimeout(currentPlayingUser.timeoutId);
   }
   currentPlayingUser = null;
-  client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
-  await interaction.reply({ content: '✅ La bio a été réinitialisée ("Personne ne joue").', flags: MessageFlags.Ephemeral });
+  client.user.setActivity(null);
+  await interaction.reply({ content: '✅ L\'activité a été réinitialisée.', flags: MessageFlags.Ephemeral });
 }
 
 // ── Commande /musique — rend muet un utilisateur 1 min ───────
@@ -1265,9 +1265,9 @@ client.on('interactionCreate', async (interaction) => {
         };
         
         client.user.setActivity({
-          name: "customstatus",
-          type: 4,
-          state: `${interaction.user.username} joue à ${gameName} sur le compte d'IamK7l`
+          name: gameName,
+          type: 0,
+          state: `Joué par ${interaction.user.username}`
         });
 
         await interaction.update({ content: `✅ Ton jeu a été défini sur **${gameName}**. Je te recontacterai dans 1 heure !`, components: [] });
@@ -1300,11 +1300,11 @@ client.on('interactionCreate', async (interaction) => {
               } else {
                 await collected.update({ content: '✅ Bio réinitialisée. Merci !', components: [] });
                 currentPlayingUser = null;
-                client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
+                client.user.setActivity(null);
               }
             } catch (err) {
               currentPlayingUser = null;
-              client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
+              client.user.setActivity(null);
               await checkMsg.edit({ content: `Le temps est écoulé, la bio a été réinitialisée.`, components: [] }).catch(() => {});
             }
           } catch(e) {
