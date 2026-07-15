@@ -444,36 +444,6 @@ client.on('messageCreate', async (message) => {
     // Traiter uniquement les messages privés (DM)
     if (message.channel.type !== ChannelType.DM) return;
 
-    if (message.content.trim().toLowerCase() === '!jouer') {
-      if (currentPlayingUser) {
-        return message.reply({ content: `Quelqu'un est déjà en train de jouer avec le jeu ${currentPlayingUser.gameName} (Utilisateur: ${currentPlayingUser.username}).` });
-      }
-
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`playgame-valorant-${message.author.id}`)
-          .setLabel('Valorant')
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId(`playgame-lol-${message.author.id}`)
-          .setLabel('League of Legends')
-          .setStyle(ButtonStyle.Primary)
-      );
-
-      await message.reply({ content: 'Choisis le jeu auquel tu vas jouer :', components: [row] });
-      return;
-    }
-
-    if (message.content.trim().toLowerCase() === '!stop') {
-      if (currentPlayingUser && currentPlayingUser.timeoutId) {
-        clearTimeout(currentPlayingUser.timeoutId);
-      }
-      currentPlayingUser = null;
-      client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
-      await message.reply({ content: '✅ La bio a été réinitialisée ("Personne ne joue").' });
-      return;
-    }
-
     const tickets = loadTickets();
     const guild = await client.guilds.fetch(GUILD_ID).catch(() => null);
 
@@ -502,6 +472,44 @@ client.on('messageCreate', async (message) => {
     console.error('[messageCreate] Erreur non gérée :', err.message);
   }
 });
+
+// ── Commande /jouer ───────────────────────────────────────────
+/**
+ * Propose de choisir un jeu pour mettre à jour la bio.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleJouerCommand(interaction) {
+  if (currentPlayingUser) {
+    return interaction.reply({ content: `Quelqu'un est déjà en train de jouer avec le jeu ${currentPlayingUser.gameName} (Utilisateur: ${currentPlayingUser.username}).`, flags: MessageFlags.Ephemeral });
+  }
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`playgame-valorant-${interaction.user.id}`)
+      .setLabel('Valorant')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`playgame-lol-${interaction.user.id}`)
+      .setLabel('League of Legends')
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  await interaction.reply({ content: 'Choisis le jeu auquel tu vas jouer :', components: [row], flags: MessageFlags.Ephemeral });
+}
+
+// ── Commande /stop ────────────────────────────────────────────
+/**
+ * Réinitialise la bio du bot.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleStopCommand(interaction) {
+  if (currentPlayingUser && currentPlayingUser.timeoutId) {
+    clearTimeout(currentPlayingUser.timeoutId);
+  }
+  currentPlayingUser = null;
+  client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
+  await interaction.reply({ content: '✅ La bio a été réinitialisée ("Personne ne joue").', flags: MessageFlags.Ephemeral });
+}
 
 // ── Commande /musique — rend muet un utilisateur 1 min ───────
 /**
@@ -1097,8 +1105,6 @@ async function handleInfoAzizCommand(interaction) {
   }
 
   description += "\n**Fonctionnalités en Message Privé (DM) :**\n";
-  description += "**!jouer** : Me permet de changer ma bio pour indiquer que tu joues à un jeu (ex: Valorant, LoL).\n";
-  description += "**!stop** : Réinitialise ma bio pour indiquer que personne ne joue.\n";
   description += "**Tickets de Support** : Envoie-moi n'importe quel autre message pour ouvrir un ticket avec le staff.\n";
 
   const embed = new EmbedBuilder()
@@ -1316,7 +1322,11 @@ client.on('interactionCreate', async (interaction) => {
 
     const tickets = loadTickets();
 
-    if (interaction.commandName === 'r') {
+    if (interaction.commandName === 'jouer') {
+      await handleJouerCommand(interaction);
+    } else if (interaction.commandName === 'stop') {
+      await handleStopCommand(interaction);
+    } else if (interaction.commandName === 'r') {
       await handleReplyCommand(interaction, tickets);
     } else if (interaction.commandName === 'close') {
       await closeTicket(interaction, tickets);

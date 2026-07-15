@@ -19,6 +19,16 @@ if (!TOKEN || !CLIENT_ID || !GUILD_ID) {
 
 // Définition des commandes slash
 const commands = [
+  // /jouer — Propose de choisir un jeu pour la bio
+  new SlashCommandBuilder()
+    .setName('jouer')
+    .setDescription('Définir le statut du bot sur un jeu (Valorant, LoL)'),
+
+  // /stop — Réinitialise la bio du bot
+  new SlashCommandBuilder()
+    .setName('stop')
+    .setDescription('Réinitialiser le statut du bot (personne ne joue)'),
+
   // /r [message] — Répondre à l'utilisateur en DM depuis un salon de ticket
   new SlashCommandBuilder()
     .setName('r')
