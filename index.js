@@ -503,6 +503,10 @@ async function handleJouerCommand(interaction) {
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
  */
 async function handleStopCommand(interaction) {
+  if (currentPlayingUser && currentPlayingUser.userId !== interaction.user.id) {
+    return interaction.reply({ content: `❌ Seul **${currentPlayingUser.username}** (qui est actuellement en jeu) peut utiliser cette commande pour arrêter son activité.`, flags: MessageFlags.Ephemeral });
+  }
+
   if (currentPlayingUser && currentPlayingUser.timeoutId) {
     clearTimeout(currentPlayingUser.timeoutId);
   }
