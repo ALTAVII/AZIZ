@@ -441,6 +441,22 @@ client.on('messageCreate', async (message) => {
     // Traiter uniquement les messages privés (DM)
     if (message.channel.type !== ChannelType.DM) return;
 
+    if (message.content.trim().toLowerCase() === '!jouer') {
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`playgame-valorant-${message.author.id}`)
+          .setLabel('Valorant')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(`playgame-lol-${message.author.id}`)
+          .setLabel('League of Legends')
+          .setStyle(ButtonStyle.Primary)
+      );
+
+      await message.reply({ content: 'Choisis le jeu auquel tu vas jouer :', components: [row] });
+      return;
+    }
+
     const tickets = loadTickets();
     const guild = await client.guilds.fetch(GUILD_ID).catch(() => null);
 
@@ -1125,6 +1141,58 @@ client.on('interactionCreate', async (interaction) => {
 
       if (action === 'perso') {
         await handlePersonnalisationChoice(interaction, type);
+        return;
+      }
+
+      if (action === 'playgame') {
+        const gameName = type === 'valorant' ? 'Valorant' : 'League of Legends';
+        
+        client.user.setActivity({
+          name: "customstatus",
+          type: 4,
+          state: `${interaction.user.username} joue à ${gameName} sur le compte d'IamK7l`
+        });
+
+        await interaction.update({ content: `✅ Ton jeu a été défini sur **${gameName}**. Je te recontacterai dans 1 heure !`, components: [] });
+
+        const checkUserId = userId;
+        setTimeout(async () => {
+          try {
+            const user = await client.users.fetch(checkUserId);
+            if (!user) return;
+            const dmChannel = await user.createDM();
+            
+            const row = new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(`stillplaying-yes-${checkUserId}`)
+                .setLabel('Toujours en jeu')
+                .setStyle(ButtonStyle.Success),
+              new ButtonBuilder()
+                .setCustomId(`stillplaying-no-${checkUserId}`)
+                .setLabel('J\\'ai fini')
+                .setStyle(ButtonStyle.Danger)
+            );
+            
+            const checkMsg = await dmChannel.send({ content: `<@${checkUserId}>, es-tu toujours en jeu ? (Sans réponse d'ici 2 minutes, je réinitialise la bio)`, components: [row] });
+            
+            const filter = i => i.customId.startsWith('stillplaying-') && i.user.id === checkUserId;
+            try {
+              const collected = await checkMsg.awaitMessageComponent({ filter, time: 120000 });
+              if (collected.customId.includes('-yes-')) {
+                await collected.update({ content: '✅ D\\'accord, bon jeu !', components: [] });
+              } else {
+                await collected.update({ content: '✅ Bio réinitialisée. Merci !', components: [] });
+                client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
+              }
+            } catch (err) {
+              client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
+              await checkMsg.edit({ content: `Le temps est écoulé, la bio a été réinitialisée.`, components: [] }).catch(() => {});
+            }
+          } catch(e) {
+            console.error('[playgame timeout error]', e);
+          }
+        }, 3600 * 1000);
+
         return;
       }
 
