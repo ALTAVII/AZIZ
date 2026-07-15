@@ -1233,6 +1233,9 @@ client.on('interactionCreate', async (interaction) => {
       await handlePersonnalisationCommand(interaction);
     } else if (interaction.commandName === 'png-to-gif') {
       await handlePngToGifCommand(interaction);
+    } else if (interaction.commandName === 'stop') {
+      client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
+      await interaction.reply({ content: '✅ La bio a été réinitialisée ("Personne ne joue").', flags: MessageFlags.Ephemeral });
     }
   } catch (err) {
     console.error('[interactionCreate] Erreur non gérée :', err.message);
