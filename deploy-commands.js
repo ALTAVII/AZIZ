@@ -219,6 +219,11 @@ const commands = [
         .setRequired(false)
     )
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
+  // /infoaziz — Afficher toutes les fonctionnalités d'Aziz
+  new SlashCommandBuilder()
+    .setName('infoaziz')
+    .setDescription('Affiche toutes les fonctionnalités et commandes du bot'),
 ].map((cmd) => cmd.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);

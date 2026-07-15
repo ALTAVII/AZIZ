@@ -1064,6 +1064,41 @@ async function handleEmbedCommand(interaction) {
   }
 }
 
+// ── Commande /infoaziz — Afficher toutes les fonctionnalités d'Aziz ──
+/**
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleInfoAzizCommand(interaction) {
+  await interaction.deferReply();
+
+  let description = "**Voici toutes mes fonctionnalités (Commandes Serveur) :**\n\n";
+
+  try {
+    const commands = await interaction.guild.commands.fetch();
+    
+    commands.forEach(cmd => {
+      const isAdmin = cmd.defaultMemberPermissions && cmd.defaultMemberPermissions.has(PermissionFlagsBits.Administrator);
+      description += `**/${cmd.name}** ${isAdmin ? '*(Admin)*' : ''} : ${cmd.description}\n`;
+    });
+  } catch (error) {
+    console.error("Erreur lors de la récupération des commandes :", error);
+    description += "*(Impossible de charger la liste des commandes dynamiquement)*\n";
+  }
+
+  description += "\n**Fonctionnalités en Message Privé (DM) :**\n";
+  description += "**!jouer** : Me permet de changer ma bio pour indiquer que tu joues à un jeu (ex: Valorant, LoL).\n";
+  description += "**!stop** : Réinitialise ma bio pour indiquer que personne ne joue.\n";
+  description += "**Tickets de Support** : Envoie-moi n'importe quel autre message pour ouvrir un ticket avec le staff.\n";
+
+  const embed = new EmbedBuilder()
+    .setTitle("ℹ️ Informations & Fonctionnalités d'Aziz")
+    .setColor(0x5865f2)
+    .setDescription(description)
+    .setThumbnail(interaction.client.user.displayAvatarURL());
+
+  await interaction.editReply({ embeds: [embed] });
+}
+
 // ── Commande /png-to-gif — Convertit une image PNG en GIF ────
 /**
  * Convertit la pièce jointe PNG fournie en fichier GIF (statique,
@@ -1285,6 +1320,8 @@ client.on('interactionCreate', async (interaction) => {
       await handlePngToGifCommand(interaction);
     } else if (interaction.commandName === 'embed') {
       await handleEmbedCommand(interaction);
+    } else if (interaction.commandName === 'infoaziz') {
+      await handleInfoAzizCommand(interaction);
     }
   } catch (err) {
     console.error('[interactionCreate] Erreur non gérée :', err.message);
