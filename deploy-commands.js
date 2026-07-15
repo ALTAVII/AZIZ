@@ -190,11 +190,6 @@ const commands = [
         .setDescription('Le fichier PNG à convertir')
         .setRequired(true)
     ),
-
-  // /stop — Arrêter de jouer
-  new SlashCommandBuilder()
-    .setName('stop')
-    .setDescription('Réinitialise la bio pour dire que personne ne joue'),
 ].map((cmd) => cmd.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
