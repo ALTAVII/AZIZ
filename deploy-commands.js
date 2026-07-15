@@ -197,13 +197,13 @@ const commands = [
     .addStringOption((option) =>
       option
         .setName('titre')
-        .setDescription('Le titre de l\\'embed')
+        .setDescription("Le titre de l'embed")
         .setRequired(true)
     )
     .addStringOption((option) =>
       option
         .setName('description')
-        .setDescription('La description de l\\'embed (tu peux utiliser \\n pour un retour à la ligne)')
+        .setDescription("La description de l'embed (tu peux utiliser \\n pour un retour à la ligne)")
         .setRequired(true)
     )
     .addStringOption((option) =>
@@ -215,7 +215,7 @@ const commands = [
     .addChannelOption((option) =>
       option
         .setName('salon')
-        .setDescription('Le salon où envoyer l\\'embed (défaut: salon actuel)')
+        .setDescription("Le salon où envoyer l'embed (défaut: salon actuel)")
         .setRequired(false)
     )
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
