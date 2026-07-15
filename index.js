@@ -1020,6 +1020,50 @@ async function handlePersonnalisationChoice(interaction, type) {
   }
 }
 
+// ── Commande /embed — Créer un message embed ─────────────────
+/**
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleEmbedCommand(interaction) {
+  const titre = interaction.options.getString('titre');
+  const description = interaction.options.getString('description').replace(/\\n/g, '\n');
+  const couleurOption = interaction.options.getString('couleur');
+  const salon = interaction.options.getChannel('salon') || interaction.channel;
+
+  let couleur = 0x5865f2; // Blurple par défaut
+  if (couleurOption) {
+    if (couleurOption.startsWith('#')) {
+      couleur = parseInt(couleurOption.replace('#', ''), 16);
+    } else {
+      const colors = {
+        'rouge': 0xFF0000,
+        'vert': 0x00FF00,
+        'bleu': 0x0000FF,
+        'jaune': 0xFFFF00,
+        'orange': 0xFFA500,
+        'violet': 0x800080,
+        'noir': 0x000000,
+        'blanc': 0xFFFFFF
+      };
+      if (colors[couleurOption.toLowerCase()]) {
+        couleur = colors[couleurOption.toLowerCase()];
+      }
+    }
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle(titre)
+    .setDescription(description)
+    .setColor(couleur);
+
+  try {
+    await salon.send({ embeds: [embed] });
+    await interaction.reply({ content: `✅ Embed envoyé avec succès dans <#${salon.id}> !`, flags: MessageFlags.Ephemeral });
+  } catch (err) {
+    await interaction.reply({ content: `❌ Impossible d'envoyer l'embed dans ce salon : ${err.message}`, flags: MessageFlags.Ephemeral });
+  }
+}
+
 // ── Commande /png-to-gif — Convertit une image PNG en GIF ────
 /**
  * Convertit la pièce jointe PNG fournie en fichier GIF (statique,
@@ -1239,6 +1283,8 @@ client.on('interactionCreate', async (interaction) => {
       await handlePersonnalisationCommand(interaction);
     } else if (interaction.commandName === 'png-to-gif') {
       await handlePngToGifCommand(interaction);
+    } else if (interaction.commandName === 'embed') {
+      await handleEmbedCommand(interaction);
     }
   } catch (err) {
     console.error('[interactionCreate] Erreur non gérée :', err.message);

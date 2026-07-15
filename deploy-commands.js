@@ -190,6 +190,35 @@ const commands = [
         .setDescription('Le fichier PNG à convertir')
         .setRequired(true)
     ),
+  // /embed — Créer un message embed
+  new SlashCommandBuilder()
+    .setName('embed')
+    .setDescription('Crée et envoie un message embed personnalisé')
+    .addStringOption((option) =>
+      option
+        .setName('titre')
+        .setDescription('Le titre de l\\'embed')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('description')
+        .setDescription('La description de l\\'embed (tu peux utiliser \\n pour un retour à la ligne)')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('couleur')
+        .setDescription('Couleur hexadécimale (ex: #FF0000) ou nom (défaut: bleu)')
+        .setRequired(false)
+    )
+    .addChannelOption((option) =>
+      option
+        .setName('salon')
+        .setDescription('Le salon où envoyer l\\'embed (défaut: salon actuel)')
+        .setRequired(false)
+    )
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 ].map((cmd) => cmd.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(TOKEN);
