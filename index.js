@@ -46,6 +46,9 @@ const app = express();
 app.get('/', (req, res) => res.send('Bot actif ✅'));
 app.listen(PORT, () => console.log(`[Keep-alive] Serveur HTTP sur le port ${PORT}`));
 
+// Variable globale pour suivre qui joue
+let currentPlayingUser = null;
+
 // ── Chargement / sauvegarde des tickets ─────────────────────
 /**
  * Charge la correspondance { userId: channelId } depuis tickets.json
@@ -442,6 +445,10 @@ client.on('messageCreate', async (message) => {
     if (message.channel.type !== ChannelType.DM) return;
 
     if (message.content.trim().toLowerCase() === '!jouer') {
+      if (currentPlayingUser) {
+        return message.reply({ content: `Quelqu'un est déjà en train de jouer avec le jeu ${currentPlayingUser.gameName} (Utilisateur: ${currentPlayingUser.username}).` });
+      }
+
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`playgame-valorant-${message.author.id}`)
@@ -458,6 +465,10 @@ client.on('messageCreate', async (message) => {
     }
 
     if (message.content.trim().toLowerCase() === '!stop') {
+      if (currentPlayingUser && currentPlayingUser.timeoutId) {
+        clearTimeout(currentPlayingUser.timeoutId);
+      }
+      currentPlayingUser = null;
       client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
       await message.reply({ content: '✅ La bio a été réinitialisée ("Personne ne joue").' });
       return;
@@ -1230,7 +1241,22 @@ client.on('interactionCreate', async (interaction) => {
       }
 
       if (action === 'playgame') {
+        if (currentPlayingUser && currentPlayingUser.userId !== interaction.user.id) {
+          return interaction.reply({ content: `❌ Quelqu'un est déjà en train de jouer avec le jeu ${currentPlayingUser.gameName} (Utilisateur: ${currentPlayingUser.username}).`, flags: MessageFlags.Ephemeral });
+        }
+
         const gameName = type === 'valorant' ? 'Valorant' : 'League of Legends';
+        
+        if (currentPlayingUser && currentPlayingUser.timeoutId) {
+          clearTimeout(currentPlayingUser.timeoutId);
+        }
+
+        currentPlayingUser = {
+          userId: interaction.user.id,
+          username: interaction.user.username,
+          gameName: gameName,
+          timeoutId: null
+        };
         
         client.user.setActivity({
           name: "customstatus",
@@ -1241,7 +1267,7 @@ client.on('interactionCreate', async (interaction) => {
         await interaction.update({ content: `✅ Ton jeu a été défini sur **${gameName}**. Je te recontacterai dans 1 heure !`, components: [] });
 
         const checkUserId = userId;
-        setTimeout(async () => {
+        currentPlayingUser.timeoutId = setTimeout(async () => {
           try {
             const user = await client.users.fetch(checkUserId);
             if (!user) return;
@@ -1267,9 +1293,11 @@ client.on('interactionCreate', async (interaction) => {
                 await collected.update({ content: "✅ D'accord, bon jeu !", components: [] });
               } else {
                 await collected.update({ content: '✅ Bio réinitialisée. Merci !', components: [] });
+                currentPlayingUser = null;
                 client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
               }
             } catch (err) {
+              currentPlayingUser = null;
               client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
               await checkMsg.edit({ content: `Le temps est écoulé, la bio a été réinitialisée.`, components: [] }).catch(() => {});
             }
