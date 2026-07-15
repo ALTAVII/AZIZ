@@ -1169,7 +1169,7 @@ client.on('interactionCreate', async (interaction) => {
                 .setStyle(ButtonStyle.Success),
               new ButtonBuilder()
                 .setCustomId(`stillplaying-no-${checkUserId}`)
-                .setLabel('J\\'ai fini')
+                .setLabel("J'ai fini")
                 .setStyle(ButtonStyle.Danger)
             );
             
@@ -1179,7 +1179,7 @@ client.on('interactionCreate', async (interaction) => {
             try {
               const collected = await checkMsg.awaitMessageComponent({ filter, time: 120000 });
               if (collected.customId.includes('-yes-')) {
-                await collected.update({ content: '✅ D\\'accord, bon jeu !', components: [] });
+                await collected.update({ content: "✅ D'accord, bon jeu !", components: [] });
               } else {
                 await collected.update({ content: '✅ Bio réinitialisée. Merci !', components: [] });
                 client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
