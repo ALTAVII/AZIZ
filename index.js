@@ -446,7 +446,13 @@ client.on('messageCreate', async (message) => {
 
     if (message.content.trim().toLowerCase() === '!jouer') {
       if (currentPlayingUser) {
-        return message.reply({ content: `Quelqu'un est déjà en train de jouer avec le jeu ${currentPlayingUser.gameName} (Utilisateur: ${currentPlayingUser.username}).` });
+        try {
+          const playingUserObj = await client.users.fetch(currentPlayingUser.userId);
+          await playingUserObj.send(`${message.author.username} a demandé à jouer, je l'ai envoyée se faire voir...`);
+        } catch (err) {
+          console.error("Erreur lors de l'envoi du DM au joueur en cours", err);
+        }
+        return message.reply({ content: `Tu sais pas lire ? ${currentPlayingUser.username} est déjà en train de jouer, tire toi !` });
       }
 
       const row = new ActionRowBuilder().addComponents(
@@ -1242,7 +1248,13 @@ client.on('interactionCreate', async (interaction) => {
 
       if (action === 'playgame') {
         if (currentPlayingUser && currentPlayingUser.userId !== interaction.user.id) {
-          return interaction.reply({ content: `❌ Quelqu'un est déjà en train de jouer avec le jeu ${currentPlayingUser.gameName} (Utilisateur: ${currentPlayingUser.username}).`, flags: MessageFlags.Ephemeral });
+          try {
+            const playingUserObj = await client.users.fetch(currentPlayingUser.userId);
+            await playingUserObj.send(`${interaction.user.username} a demandé à jouer, je l'ai envoyée se faire voir...`);
+          } catch (err) {
+            console.error("Erreur lors de l'envoi du DM au joueur en cours", err);
+          }
+          return interaction.reply({ content: `Tu sais pas lire ? ${currentPlayingUser.username} est déjà en train de jouer, tire toi !`, flags: MessageFlags.Ephemeral });
         }
 
         const gameName = type === 'valorant' ? 'Valorant' : 'League of Legends';
