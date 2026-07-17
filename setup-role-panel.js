@@ -19,6 +19,7 @@ const ROLE_REACTIONS_FILE = path.join(__dirname, 'roleReactions.json');
 // Liste des jeux à configurer : { label, emoji }
 const GAMES = [
   { label: 'League of Legends', emoji: '⚔️' },
+  { label: 'Valorant', emoji: '🎯' },
   { label: 'Fortnite', emoji: '🪂' },
   { label: 'Minecraft', emoji: '⛏️' },
   { label: 'Meccha Chameleon', emoji: '🦎' },

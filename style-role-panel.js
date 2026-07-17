@@ -18,6 +18,7 @@ const ROLE_REACTIONS_FILE = path.join(__dirname, 'roleReactions.json');
 // Couleur adaptée à chaque jeu (hex Discord)
 const COLORS = {
   'League of Legends': 0x0ac8b9, // teal LoL
+  'Valorant': 0x5865f2,          // bleu Valorant
   'Fortnite': 0x8c52ff,          // violet Fortnite
   'Minecraft': 0x5e7c16,         // vert herbe
   'Meccha Chameleon': 0x2ecc71,  // vert caméléon
