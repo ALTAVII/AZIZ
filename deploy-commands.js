@@ -17,7 +17,7 @@ if (!TOKEN || !CLIENT_ID || !GUILD_ID) {
   process.exit(1);
 }
 
-// Définition des commandes slash
+// Définition des commandes slash (Guild)
 const commands = [
   // /r [message] — Répondre à l'utilisateur en DM depuis un salon de ticket
   new SlashCommandBuilder()
@@ -226,6 +226,23 @@ const commands = [
     .setDescription('Affiche toutes les fonctionnalités et commandes du bot'),
 ].map((cmd) => cmd.toJSON());
 
+// Commandes Globales (Accessibles en DM)
+const globalCommands = [
+  new SlashCommandBuilder()
+    .setName('jouer')
+    .setDescription('Définir le statut du bot sur un jeu (Valorant, LoL)'),
+  new SlashCommandBuilder()
+    .setName('stop')
+    .setDescription('Réinitialiser le statut du bot (personne ne joue)'),
+].map((cmd) => {
+  const json = cmd.toJSON();
+  // Forcer les contextes (0: Guild, 1: Bot DM, 2: Private Channel)
+  json.contexts = [0, 1, 2];
+  // Forcer l'installation (0: Serveur, 1: Utilisateur)
+  json.integration_types = [0, 1];
+  return json;
+});
+
 const rest = new REST({ version: '10' }).setToken(TOKEN);
 
 (async () => {
@@ -236,8 +253,14 @@ const rest = new REST({ version: '10' }).setToken(TOKEN);
     await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), {
       body: commands,
     });
+    console.log('✅ Commandes de serveur enregistrées avec succès !');
 
-    console.log('✅ Commandes /r et /close enregistrées avec succès sur le serveur !');
+    // Enregistrement global (pour les DMs)
+    await rest.put(Routes.applicationCommands(CLIENT_ID), {
+      body: globalCommands,
+    });
+    console.log('✅ Commandes globales (/jouer, /stop) enregistrées avec succès !');
+
   } catch (err) {
     console.error('❌ Erreur lors de l\'enregistrement des commandes :', err);
     process.exit(1);
