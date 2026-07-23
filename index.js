@@ -444,42 +444,6 @@ client.on('messageCreate', async (message) => {
     // Traiter uniquement les messages privés (DM)
     if (message.channel.type !== ChannelType.DM) return;
 
-    if (message.content.trim().toLowerCase() === '!jouer') {
-      if (currentPlayingUser) {
-        try {
-          const playingUserObj = await client.users.fetch(currentPlayingUser.userId);
-          await playingUserObj.send(`${message.author.username} a demandé à jouer, je l'ai envoyée se faire voir...`);
-        } catch (err) {
-          console.error("Erreur lors de l'envoi du DM au joueur en cours", err);
-        }
-        return message.reply({ content: `Tu sais pas lire ? ${currentPlayingUser.username} est déjà en train de jouer, tire toi !` });
-      }
-
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`playgame-valorant-${message.author.id}`)
-          .setLabel('Valorant')
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId(`playgame-lol-${message.author.id}`)
-          .setLabel('League of Legends')
-          .setStyle(ButtonStyle.Primary)
-      );
-
-      await message.reply({ content: 'Choisis le jeu auquel tu vas jouer :', components: [row] });
-      return;
-    }
-
-    if (message.content.trim().toLowerCase() === '!stop') {
-      if (currentPlayingUser && currentPlayingUser.timeoutId) {
-        clearTimeout(currentPlayingUser.timeoutId);
-      }
-      currentPlayingUser = null;
-      client.user.setActivity({ name: "customstatus", type: 4, state: "Personne ne joue" });
-      await message.reply({ content: '✅ La bio a été réinitialisée ("Personne ne joue").' });
-      return;
-    }
-
     const tickets = loadTickets();
     const guild = await client.guilds.fetch(GUILD_ID).catch(() => null);
 
