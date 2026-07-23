@@ -21,7 +21,9 @@ const {
 } = require('discord.js');
 
 const sharp = require('sharp');
-
+const ffmpeg = require('fluent-ffmpeg');
+const ffmpegInstaller = require('@ffmpeg-installer/ffmpeg');
+ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -1136,36 +1138,67 @@ async function handleInfoAzizCommand(interaction) {
   await interaction.editReply({ embeds: [embed] });
 }
 
-// ── Commande /png-to-gif — Convertit une image PNG en GIF ────
+// ── Commande /gif — Convertit une image ou vidéo en GIF ────
 /**
- * Convertit la pièce jointe PNG fournie en fichier GIF (statique,
- * une seule frame) et la renvoie. Traitement local via `sharp`,
- * quelques millisecondes pour une image de la taille d'un avatar.
+ * Convertit le fichier fourni en fichier GIF.
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
  */
-async function handlePngToGifCommand(interaction) {
-  const attachment = interaction.options.getAttachment('image');
+async function handleGifCommand(interaction) {
+  const attachment = interaction.options.getAttachment('fichier');
 
-  const validExt  = attachment && /\.png$/i.test(attachment.name || '');
-  const validType = attachment && attachment.contentType === 'image/png';
+  if (!attachment) {
+    return interaction.reply({ content: '❌ Merci d\'envoyer un fichier (image ou vidéo).', flags: MessageFlags.Ephemeral });
+  }
 
-  if (!attachment || (!validExt && !validType)) {
-    return interaction.reply({ content: '❌ Merci d\'envoyer un fichier PNG.', flags: MessageFlags.Ephemeral });
+  const isImage = attachment.contentType && attachment.contentType.startsWith('image/');
+  const isVideo = attachment.contentType && attachment.contentType.startsWith('video/');
+
+  if (!isImage && !isVideo) {
+    return interaction.reply({ content: '❌ Le fichier doit être une image ou une vidéo.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply();
 
   try {
     const inputBuffer = await downloadImageBuffer(attachment.url);
-    const gifBuffer = await sharp(inputBuffer).gif().toBuffer();
+    let gifBuffer;
 
-    const outputName = attachment.name.replace(/\.png$/i, '.gif');
+    if (isImage) {
+      // Pour les images, on utilise sharp
+      gifBuffer = await sharp(inputBuffer).gif().toBuffer();
+    } else if (isVideo) {
+      // Pour les vidéos, on utilise fluent-ffmpeg
+      const tempInput = path.join(__dirname, `temp_in_${Date.now()}_${attachment.name}`);
+      const tempOutput = path.join(__dirname, `temp_out_${Date.now()}.gif`);
+      
+      fs.writeFileSync(tempInput, inputBuffer);
+      
+      await new Promise((resolve, reject) => {
+        ffmpeg(tempInput)
+          .outputOptions([
+            '-vf', 'fps=10,scale=320:-1:flags=lanczos',
+            '-loop', '0'
+          ])
+          .toFormat('gif')
+          .on('end', resolve)
+          .on('error', reject)
+          .save(tempOutput);
+      });
+      
+      gifBuffer = fs.readFileSync(tempOutput);
+      
+      // Cleanup temp files
+      fs.unlinkSync(tempInput);
+      fs.unlinkSync(tempOutput);
+    }
+
+    const outputName = attachment.name.replace(/\.[^/.]+$/, "") + '.gif';
     const file = new AttachmentBuilder(gifBuffer, { name: outputName });
 
     await interaction.editReply({ content: '✅ Conversion terminée !', files: [file] });
-    console.log(`[png-to-gif] Conversion effectuée par ${interaction.user.tag}`);
+    console.log(`[gif] Conversion effectuée par ${interaction.user.tag}`);
   } catch (err) {
-    console.error('[png-to-gif] Erreur :', err.message);
+    console.error('[gif] Erreur :', err.message);
     await interaction.editReply({ content: `❌ Échec de la conversion : ${err.message}` });
   }
 }
@@ -1380,8 +1413,8 @@ client.on('interactionCreate', async (interaction) => {
       await handleWarnCommand(interaction);
     } else if (interaction.commandName === 'personnalisation') {
       await handlePersonnalisationCommand(interaction);
-    } else if (interaction.commandName === 'png-to-gif') {
-      await handlePngToGifCommand(interaction);
+    } else if (interaction.commandName === 'gif') {
+      await handleGifCommand(interaction);
     } else if (interaction.commandName === 'embed') {
       await handleEmbedCommand(interaction);
     } else if (interaction.commandName === 'envoyer') {
