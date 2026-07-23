@@ -1140,77 +1140,34 @@ async function handleInfoAzizCommand(interaction) {
 
 // ── Commande /gif — Convertit une image ou vidéo en GIF ────
 /**
- * Propose à l'utilisateur de convertir une image ou une vidéo.
+ * Convertit le fichier fourni en fichier GIF.
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
  */
 async function handleGifCommand(interaction) {
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`gif-image-${interaction.user.id}`)
-      .setLabel('Image')
-      .setEmoji('🖼️')
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId(`gif-video-${interaction.user.id}`)
-      .setLabel('Vidéo')
-      .setEmoji('🎥')
-      .setStyle(ButtonStyle.Primary)
-  );
+  const attachment = interaction.options.getAttachment('fichier');
 
-  await interaction.reply({
-    content: 'Que veux-tu convertir en GIF ?',
-    components: [row],
-    flags: MessageFlags.Ephemeral,
-  });
-}
-
-/**
- * Gère le choix pour la commande /gif.
- * @param {import('discord.js').ButtonInteraction} interaction
- * @param {'image' | 'video'} type
- */
-async function handleGifChoice(interaction, type) {
-  const promptText = type === 'image'
-    ? '🖼️ Envoie l\'**image** souhaitée dans ce salon (tu as 30 secondes).'
-    : '🎥 Envoie la **vidéo** souhaitée dans ce salon (tu as 30 secondes).';
-
-  await interaction.update({ content: promptText, components: [] });
-
-  let collected;
-  try {
-    collected = await interaction.channel.awaitMessages({
-      filter: (m) => m.author.id === interaction.user.id && m.attachments.size > 0,
-      max: 1,
-      time: 30_000,
-      errors: ['time']
-    });
-  } catch (err) {
-    return interaction.followUp({ content: '⏳ Temps écoulé, aucune conversion effectuée.', flags: MessageFlags.Ephemeral });
+  if (!attachment) {
+    return interaction.reply({ content: '❌ Merci d\'envoyer un fichier (image ou vidéo).', flags: MessageFlags.Ephemeral });
   }
-
-  const msg = collected.first();
-  const attachment = msg.attachments.first();
-  msg.delete().catch(() => {}); // Nettoie le salon
 
   const isImage = attachment.contentType && attachment.contentType.startsWith('image/');
   const isVideo = attachment.contentType && attachment.contentType.startsWith('video/');
 
-  if (type === 'image' && !isImage) {
-    return interaction.followUp({ content: '❌ Le fichier envoyé n\'est pas une image.', flags: MessageFlags.Ephemeral });
-  }
-  if (type === 'video' && !isVideo) {
-    return interaction.followUp({ content: '❌ Le fichier envoyé n\'est pas une vidéo.', flags: MessageFlags.Ephemeral });
+  if (!isImage && !isVideo) {
+    return interaction.reply({ content: '❌ Le fichier doit être une image ou une vidéo.', flags: MessageFlags.Ephemeral });
   }
 
-  const waitMsg = await interaction.followUp({ content: '⏳ Conversion en cours...', flags: MessageFlags.Ephemeral });
+  await interaction.deferReply();
 
   try {
     const inputBuffer = await downloadImageBuffer(attachment.url);
     let gifBuffer;
 
-    if (type === 'image') {
+    if (isImage) {
+      // Pour les images, on utilise sharp
       gifBuffer = await sharp(inputBuffer).gif().toBuffer();
-    } else {
+    } else if (isVideo) {
+      // Pour les vidéos, on utilise fluent-ffmpeg
       const tempInput = path.join(__dirname, `temp_in_${Date.now()}_${attachment.name}`);
       const tempOutput = path.join(__dirname, `temp_out_${Date.now()}.gif`);
       
@@ -1230,6 +1187,7 @@ async function handleGifChoice(interaction, type) {
       
       gifBuffer = fs.readFileSync(tempOutput);
       
+      // Cleanup temp files
       fs.unlinkSync(tempInput);
       fs.unlinkSync(tempOutput);
     }
@@ -1237,11 +1195,11 @@ async function handleGifChoice(interaction, type) {
     const outputName = attachment.name.replace(/\.[^/.]+$/, "") + '.gif';
     const file = new AttachmentBuilder(gifBuffer, { name: outputName });
 
-    await waitMsg.edit({ content: '✅ Conversion terminée !', files: [file] });
+    await interaction.editReply({ content: '✅ Conversion terminée !', files: [file] });
     console.log(`[gif] Conversion effectuée par ${interaction.user.tag}`);
   } catch (err) {
     console.error('[gif] Erreur :', err.message);
-    await waitMsg.edit({ content: `❌ Échec de la conversion : ${err.message}` });
+    await interaction.editReply({ content: `❌ Échec de la conversion : ${err.message}` });
   }
 }
 
@@ -1341,10 +1299,6 @@ client.on('interactionCreate', async (interaction) => {
         return;
       }
 
-      if (action === 'gif') {
-        await handleGifChoice(interaction, type);
-        return;
-      }
 
       if (action === 'playgame') {
         if (currentPlayingUser && currentPlayingUser.userId !== interaction.user.id) {
