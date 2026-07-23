@@ -1123,6 +1123,22 @@ async function handleEmbedCommand(interaction) {
   }
 }
 
+// ── Commande /envoyer — Envoyer un message dans un salon ─────────────────
+/**
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleEnvoyerCommand(interaction) {
+  const salon = interaction.options.getChannel('salon');
+  const message = interaction.options.getString('message').replace(/\\n/g, '\n');
+
+  try {
+    await salon.send({ content: message });
+    await interaction.reply({ content: `✅ Message envoyé avec succès dans <#${salon.id}> !`, flags: MessageFlags.Ephemeral });
+  } catch (err) {
+    await interaction.reply({ content: `❌ Impossible d'envoyer le message dans ce salon : ${err.message}`, flags: MessageFlags.Ephemeral });
+  }
+}
+
 // ── Commande /infoaziz — Afficher toutes les fonctionnalités d'Aziz ──
 /**
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
@@ -1404,6 +1420,8 @@ client.on('interactionCreate', async (interaction) => {
       await handlePngToGifCommand(interaction);
     } else if (interaction.commandName === 'embed') {
       await handleEmbedCommand(interaction);
+    } else if (interaction.commandName === 'envoyer') {
+      await handleEnvoyerCommand(interaction);
     } else if (interaction.commandName === 'infoaziz') {
       await handleInfoAzizCommand(interaction);
     }
