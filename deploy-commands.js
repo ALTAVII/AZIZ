@@ -220,6 +220,24 @@ const commands = [
     )
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
+  // /envoyer salon message — Envoie un message dans un salon défini
+  new SlashCommandBuilder()
+    .setName('envoyer')
+    .setDescription('Envoie un message dans le salon spécifié')
+    .addChannelOption((option) =>
+      option
+        .setName('salon')
+        .setDescription('Le salon où envoyer le message')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('message')
+        .setDescription('Le message à envoyer')
+        .setRequired(true)
+    )
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+
   // /infoaziz — Afficher toutes les fonctionnalités d'Aziz
   new SlashCommandBuilder()
     .setName('infoaziz')
