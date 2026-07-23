@@ -180,14 +180,14 @@ const commands = [
     .setDescription('Changer le nom, l\'avatar ou la bannière du bot')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
-  // /png-to-gif image — Convertit un fichier PNG envoyé en fichier GIF
+  // /gif fichier — Convertit une image ou une vidéo en fichier GIF
   new SlashCommandBuilder()
-    .setName('png-to-gif')
-    .setDescription('Convertit une image PNG en GIF')
+    .setName('gif')
+    .setDescription('Convertit une image ou une vidéo en GIF')
     .addAttachmentOption((option) =>
       option
-        .setName('image')
-        .setDescription('Le fichier PNG à convertir')
+        .setName('fichier')
+        .setDescription('Le fichier (image ou vidéo) à convertir')
         .setRequired(true)
     ),
   // /embed — Créer un message embed
