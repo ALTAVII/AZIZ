@@ -809,6 +809,191 @@ async function handleWarnCommand(interaction) {
   }
 }
 
+// ── Commande /kick ────────────────────────────────────────────
+/**
+ * Expulse un utilisateur du serveur.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleKickCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+  const reason = interaction.options.getString('raison') || 'Aucune raison spécifiée';
+  
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const member = await interaction.guild.members.fetch(targetUser.id);
+    
+    if (!member.kickable) {
+      return interaction.editReply({ content: `❌ Je n'ai pas les permissions nécessaires pour expulser **${targetUser.tag}**. Son rôle est peut-être supérieur au mien.` });
+    }
+
+    // Tenter d'envoyer un DM avant de kick
+    try {
+      const dmEmbed = new EmbedBuilder()
+        .setColor('#FFA500')
+        .setTitle('👢 Expulsion')
+        .setDescription(`Vous avez été expulsé du serveur **${interaction.guild.name}**.`)
+        .addFields({ name: 'Raison', value: reason })
+        .setTimestamp();
+      await targetUser.send({ embeds: [dmEmbed] });
+    } catch (e) {
+      console.warn(`Impossible d'envoyer un DM de kick à ${targetUser.tag}`);
+    }
+
+    await member.kick(`Expulsé par ${interaction.user.tag} - Raison: ${reason}`);
+    
+    await interaction.editReply({ content: `✅ **${targetUser.tag}** a été expulsé avec succès.\nRaison: ${reason}` });
+  } catch (error) {
+    console.error('[kick] Erreur:', error);
+    await interaction.editReply({ content: `❌ Erreur lors de l'expulsion de ${targetUser.tag}. Il n'est peut-être pas sur le serveur.` });
+  }
+}
+
+// ── Commande /ban ─────────────────────────────────────────────
+/**
+ * Bannit un utilisateur du serveur.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleBanCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+  const reason = interaction.options.getString('raison') || 'Aucune raison spécifiée';
+  
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    // Tenter d'envoyer un DM avant de ban (si l'utilisateur est sur le serveur)
+    try {
+      const member = await interaction.guild.members.fetch(targetUser.id);
+      if (!member.bannable) {
+        return interaction.editReply({ content: `❌ Je n'ai pas les permissions nécessaires pour bannir **${targetUser.tag}**. Son rôle est peut-être supérieur au mien.` });
+      }
+      
+      const dmEmbed = new EmbedBuilder()
+        .setColor('#FF0000')
+        .setTitle('🔨 Bannissement')
+        .setDescription(`Vous avez été banni du serveur **${interaction.guild.name}**.`)
+        .addFields({ name: 'Raison', value: reason })
+        .setTimestamp();
+      await targetUser.send({ embeds: [dmEmbed] });
+    } catch (e) {
+      console.warn(`Impossible d'envoyer un DM de ban à ${targetUser.tag} (ou non présent)`);
+    }
+
+    await interaction.guild.members.ban(targetUser.id, { reason: `Banni par ${interaction.user.tag} - Raison: ${reason}` });
+    
+    await interaction.editReply({ content: `✅ **${targetUser.tag}** a été banni avec succès.\nRaison: ${reason}` });
+  } catch (error) {
+    console.error('[ban] Erreur:', error);
+    await interaction.editReply({ content: `❌ Erreur lors du bannissement de ${targetUser.tag}.` });
+  }
+}
+
+// ── Commande /unban ───────────────────────────────────────────
+/**
+ * Débannit un utilisateur via son ID.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleUnbanCommand(interaction) {
+  const userId = interaction.options.getString('id');
+  const reason = interaction.options.getString('raison') || 'Aucune raison spécifiée';
+  
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    await interaction.guild.members.unban(userId, `Débanni par ${interaction.user.tag} - Raison: ${reason}`);
+    await interaction.editReply({ content: `✅ L'utilisateur avec l'ID **${userId}** a été débanni avec succès.\nRaison: ${reason}` });
+  } catch (error) {
+    console.error('[unban] Erreur:', error);
+    await interaction.editReply({ content: `❌ Erreur lors du débannissement. Vérifiez que l'ID **${userId}** est valide et que cet utilisateur est bien banni.` });
+  }
+}
+
+// ── Commande /timeout ─────────────────────────────────────────
+/**
+ * Exclut temporairement un utilisateur (timeout).
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleTimeoutCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+  const duration = interaction.options.getInteger('duree');
+  const reason = interaction.options.getString('raison') || 'Aucune raison spécifiée';
+  
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const member = await interaction.guild.members.fetch(targetUser.id);
+    
+    if (!member.moderatable) {
+      return interaction.editReply({ content: `❌ Je n'ai pas les permissions nécessaires pour timeout **${targetUser.tag}**.` });
+    }
+
+    // Le temps doit être en millisecondes (jusqu'à 28 jours)
+    const msDuration = duration * 60 * 1000;
+    
+    await member.timeout(msDuration, `Timeout par ${interaction.user.tag} - Raison: ${reason}`);
+    
+    // Tenter d'envoyer un DM
+    try {
+      const dmEmbed = new EmbedBuilder()
+        .setColor('#FFA500')
+        .setTitle('⏱️ Timeout')
+        .setDescription(`Vous avez été mis en timeout sur le serveur **${interaction.guild.name}** pour **${duration} minutes**.`)
+        .addFields({ name: 'Raison', value: reason })
+        .setTimestamp();
+      await targetUser.send({ embeds: [dmEmbed] });
+    } catch (e) {
+      console.warn(`Impossible d'envoyer un DM de timeout à ${targetUser.tag}`);
+    }
+
+    await interaction.editReply({ content: `✅ **${targetUser.tag}** a été mis en timeout pour ${duration} minute(s).\nRaison: ${reason}` });
+  } catch (error) {
+    console.error('[timeout] Erreur:', error);
+    await interaction.editReply({ content: `❌ Erreur lors de l'application du timeout sur ${targetUser.tag}.` });
+  }
+}
+
+// ── Commande /untimeout ───────────────────────────────────────
+/**
+ * Retire le timeout d'un utilisateur.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleUntimeoutCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+  
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const member = await interaction.guild.members.fetch(targetUser.id);
+    
+    if (!member.moderatable) {
+      return interaction.editReply({ content: `❌ Je n'ai pas les permissions nécessaires pour gérer **${targetUser.tag}**.` });
+    }
+
+    if (!member.isCommunicationDisabled()) {
+      return interaction.editReply({ content: `ℹ️ **${targetUser.tag}** n'est pas actuellement en timeout.` });
+    }
+
+    await member.timeout(null, `Timeout retiré par ${interaction.user.tag}`);
+    
+    // Tenter d'envoyer un DM
+    try {
+      const dmEmbed = new EmbedBuilder()
+        .setColor('#00FF00')
+        .setTitle('✅ Fin de Timeout')
+        .setDescription(`Votre timeout sur le serveur **${interaction.guild.name}** a été retiré.`)
+        .setTimestamp();
+      await targetUser.send({ embeds: [dmEmbed] });
+    } catch (e) {
+      // Ignorer si les DMs sont fermés
+    }
+
+    await interaction.editReply({ content: `✅ Le timeout de **${targetUser.tag}** a été retiré avec succès.` });
+  } catch (error) {
+    console.error('[untimeout] Erreur:', error);
+    await interaction.editReply({ content: `❌ Erreur lors du retrait du timeout pour ${targetUser.tag}.` });
+  }
+}
+
 // ── Commande /IPL ─────────────────────────────────────────────
 /**
  * Répond avec une explication sur les IPL dans GTA V / RAGE MP.
@@ -1118,8 +1303,10 @@ async function handleInfoAzizCommand(interaction) {
     const commands = await interaction.guild.commands.fetch();
     
     commands.forEach(cmd => {
-      const isAdmin = cmd.defaultMemberPermissions && cmd.defaultMemberPermissions.has(PermissionFlagsBits.Administrator);
-      description += `**/${cmd.name}** ${isAdmin ? '*(Admin)*' : ''} : ${cmd.description}\n`;
+      const adminCmds = ['musique', 'son', 'rolereact-setup', 'rolereact-add', 'rolereact-remove', 'open', 'clear', 'warn', 'personnalisation', 'embed', 'envoyer'];
+      const modCmds = ['kick', 'ban', 'unban', 'timeout', 'untimeout'];
+      const isAdminOrMod = adminCmds.includes(cmd.name) || modCmds.includes(cmd.name);
+      description += `**/${cmd.name}** ${isAdminOrMod ? '*(Admin/Mod)*' : ''} : ${cmd.description}\n`;
     });
   } catch (error) {
     console.error("Erreur lors de la récupération des commandes :", error);
@@ -1380,6 +1567,31 @@ client.on('interactionCreate', async (interaction) => {
 
     if (!interaction.isChatInputCommand()) return;
 
+    // === VÉRIFICATION DES PERMISSIONS POUR LE RÔLE DÉDIÉ ===
+    const adminRoleID = '1523716970376200223';
+    const hasAdminRole = interaction.member && interaction.member.roles && interaction.member.roles.cache.has(adminRoleID);
+    const hasAdminPerm = interaction.member && interaction.member.permissions && interaction.member.permissions.has(PermissionFlagsBits.Administrator);
+
+    const adminCommands = ['musique', 'son', 'rolereact-setup', 'rolereact-add', 'rolereact-remove', 'open', 'clear', 'warn', 'personnalisation', 'embed', 'envoyer'];
+    if (adminCommands.includes(interaction.commandName)) {
+      if (!hasAdminPerm && !hasAdminRole) {
+        return interaction.reply({ content: '❌ Tu n\'as pas la permission d\'utiliser cette commande (Administrateur ou rôle requis).', flags: MessageFlags.Ephemeral });
+      }
+    }
+
+    const modCommands = ['kick', 'ban', 'unban', 'timeout', 'untimeout'];
+    if (modCommands.includes(interaction.commandName)) {
+      let hasModPerm = false;
+      if (['kick'].includes(interaction.commandName)) hasModPerm = interaction.member && interaction.member.permissions && interaction.member.permissions.has(PermissionFlagsBits.KickMembers);
+      if (['ban', 'unban'].includes(interaction.commandName)) hasModPerm = interaction.member && interaction.member.permissions && interaction.member.permissions.has(PermissionFlagsBits.BanMembers);
+      if (['timeout', 'untimeout'].includes(interaction.commandName)) hasModPerm = interaction.member && interaction.member.permissions && interaction.member.permissions.has(PermissionFlagsBits.ModerateMembers);
+      
+      if (!hasModPerm && !hasAdminRole && !hasAdminPerm) {
+        return interaction.reply({ content: '❌ Tu n\'as pas la permission d\'utiliser cette commande de modération.', flags: MessageFlags.Ephemeral });
+      }
+    }
+    // =======================================================
+
     const tickets = loadTickets();
 
     if (interaction.commandName === 'jouer') {
@@ -1412,6 +1624,16 @@ client.on('interactionCreate', async (interaction) => {
       await handleRappelCommand(interaction);
     } else if (interaction.commandName === 'warn') {
       await handleWarnCommand(interaction);
+    } else if (interaction.commandName === 'kick') {
+      await handleKickCommand(interaction);
+    } else if (interaction.commandName === 'ban') {
+      await handleBanCommand(interaction);
+    } else if (interaction.commandName === 'unban') {
+      await handleUnbanCommand(interaction);
+    } else if (interaction.commandName === 'timeout') {
+      await handleTimeoutCommand(interaction);
+    } else if (interaction.commandName === 'untimeout') {
+      await handleUntimeoutCommand(interaction);
     } else if (interaction.commandName === 'personnalisation') {
       await handlePersonnalisationCommand(interaction);
     } else if (interaction.commandName === 'gif') {
