@@ -44,10 +44,7 @@ const commands = [
         .setName('utilisateur')
         .setDescription("L'utilisateur à rendre muet")
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /son @user — Envoie "GOTAGA A DIT SON !!!" en DM (admin seulement)
+    ),  // /son @user — Envoie "GOTAGA A DIT SON !!!" en DM (admin seulement)
   new SlashCommandBuilder()
     .setName('son')
     .setDescription('Met en sourdine un utilisateur pendant 1 minute')
@@ -56,16 +53,10 @@ const commands = [
         .setName('utilisateur')
         .setDescription("L'utilisateur à notifier")
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /rolereact-setup — Crée le panneau de rôles-réactions dans le salon courant
+    ),  // /rolereact-setup — Crée le panneau de rôles-réactions dans le salon courant
   new SlashCommandBuilder()
     .setName('rolereact-setup')
-    .setDescription('Crée le panneau de rôles par jeu dans ce salon')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /rolereact-add emoji role label — Ajoute un jeu au panneau
+    .setDescription('Crée le panneau de rôles par jeu dans ce salon'),  // /rolereact-add emoji role label — Ajoute un jeu au panneau
   new SlashCommandBuilder()
     .setName('rolereact-add')
     .setDescription('Ajoute un jeu (emoji + rôle) au panneau de rôles-réactions')
@@ -86,10 +77,7 @@ const commands = [
         .setName('label')
         .setDescription('Le nom du jeu affiché (ex: GTA V)')
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /rolereact-remove emoji — Retire un jeu du panneau
+    ),  // /rolereact-remove emoji — Retire un jeu du panneau
   new SlashCommandBuilder()
     .setName('rolereact-remove')
     .setDescription('Retire un jeu du panneau de rôles-réactions')
@@ -98,10 +86,7 @@ const commands = [
         .setName('emoji')
         .setDescription('L\'emoji du jeu à retirer')
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /avatar @user — Envoie la photo de profil de l'utilisateur ciblé
+    ),  // /avatar @user — Envoie la photo de profil de l'utilisateur ciblé
   new SlashCommandBuilder()
     .setName('avatar')
     .setDescription('Affiche la photo de profil d\'un utilisateur')
@@ -132,16 +117,10 @@ const commands = [
         .setName('message')
         .setDescription('Le message initial à envoyer à l\'utilisateur')
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /clear — Vide entièrement le salon en le clonant puis supprimant l'original
+    ),  // /clear — Vide entièrement le salon en le clonant puis supprimant l'original
   new SlashCommandBuilder()
     .setName('clear')
-    .setDescription('Vide entièrement ce salon (clone + suppression de l\'original)')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /rappel temps raison — Ping l'auteur dans ce salon une fois le délai écoulé
+    .setDescription('Vide entièrement ce salon (clone + suppression de l\'original)'),  // /rappel temps raison — Ping l'auteur dans ce salon une fois le délai écoulé
   new SlashCommandBuilder()
     .setName('rappel')
     .setDescription('Te rappelle quelque chose dans ce salon après un délai')
@@ -173,14 +152,86 @@ const commands = [
         .setName('raison')
         .setDescription('La raison de l\'avertissement')
         .setRequired(true)
-    ),
-  // /personnalisation — Change le nom, l'avatar ou la bannière du bot (admin seulement)
+    ),  // /kick @user raison — Expulse un utilisateur du serveur
+  new SlashCommandBuilder()
+    .setName('kick')
+    .setDescription('Expulse un utilisateur du serveur')
+    .addUserOption((option) =>
+      option
+        .setName('utilisateur')
+        .setDescription('L\'utilisateur à expulser')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('raison')
+        .setDescription('La raison de l\'expulsion')
+        .setRequired(false)
+    ),  // /ban @user raison — Bannit un utilisateur du serveur
+  new SlashCommandBuilder()
+    .setName('ban')
+    .setDescription('Bannit un utilisateur du serveur')
+    .addUserOption((option) =>
+      option
+        .setName('utilisateur')
+        .setDescription('L\'utilisateur à bannir')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('raison')
+        .setDescription('La raison du bannissement')
+        .setRequired(false)
+    ),  // /unban id raison — Débannit un utilisateur avec son ID
+  new SlashCommandBuilder()
+    .setName('unban')
+    .setDescription('Débannit un utilisateur du serveur (avec son ID)')
+    .addStringOption((option) =>
+      option
+        .setName('id')
+        .setDescription('L\'ID de l\'utilisateur à débannir')
+        .setRequired(true)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('raison')
+        .setDescription('La raison du débannissement')
+        .setRequired(false)
+    ),  // /timeout @user duree raison — Exclut temporairement un utilisateur
+  new SlashCommandBuilder()
+    .setName('timeout')
+    .setDescription('Exclut temporairement un utilisateur (timeout)')
+    .addUserOption((option) =>
+      option
+        .setName('utilisateur')
+        .setDescription('L\'utilisateur à mettre en timeout')
+        .setRequired(true)
+    )
+    .addIntegerOption((option) =>
+      option
+        .setName('duree')
+        .setDescription('Durée en minutes')
+        .setRequired(true)
+        .setMinValue(1)
+    )
+    .addStringOption((option) =>
+      option
+        .setName('raison')
+        .setDescription('La raison du timeout')
+        .setRequired(false)
+    ),  // /untimeout @user — Retire le timeout d'un utilisateur
+  new SlashCommandBuilder()
+    .setName('untimeout')
+    .setDescription('Retire le timeout d\'un utilisateur')
+    .addUserOption((option) =>
+      option
+        .setName('utilisateur')
+        .setDescription('L\'utilisateur concerné')
+        .setRequired(true)
+    ),  // /personnalisation — Change le nom, l'avatar ou la bannière du bot (admin seulement)
   new SlashCommandBuilder()
     .setName('personnalisation')
-    .setDescription('Changer le nom, l\'avatar ou la bannière du bot')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /gif fichier — Convertit une image ou une vidéo en fichier GIF
+    .setDescription('Changer le nom, l\'avatar ou la bannière du bot'),  // /gif fichier — Convertit une image ou une vidéo en fichier GIF
   new SlashCommandBuilder()
     .setName('gif')
     .setDescription('Convertit une image ou une vidéo en GIF')
@@ -217,10 +268,7 @@ const commands = [
         .setName('salon')
         .setDescription("Le salon où envoyer l'embed (défaut: salon actuel)")
         .setRequired(false)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /envoyer salon message — Envoie un message dans un salon défini
+    ),  // /envoyer salon message — Envoie un message dans un salon défini
   new SlashCommandBuilder()
     .setName('envoyer')
     .setDescription('Envoie un message dans le salon spécifié')
@@ -235,10 +283,7 @@ const commands = [
         .setName('message')
         .setDescription('Le message à envoyer')
         .setRequired(true)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
-
-  // /infoaziz — Afficher toutes les fonctionnalités d'Aziz
+    ),  // /infoaziz — Afficher toutes les fonctionnalités d'Aziz
   new SlashCommandBuilder()
     .setName('infoaziz')
     .setDescription('Affiche toutes les fonctionnalités et commandes du bot'),
