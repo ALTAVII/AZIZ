@@ -1290,6 +1290,53 @@ async function handleEnvoyerCommand(interaction) {
   }
 }
 
+// ── Commande /info — Affiche les informations d'un utilisateur ──
+/**
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleInfoCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+
+  if (!targetUser) {
+    return interaction.reply({ content: '❌ Utilisateur introuvable.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply();
+
+  let targetMember = null;
+  if (interaction.guild) {
+    try {
+      targetMember = await interaction.guild.members.fetch(targetUser.id);
+    } catch (err) {
+      // Ignorer si l'utilisateur n'est pas sur le serveur
+    }
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle(`Informations de ${targetUser.username}`)
+    .setThumbnail(targetUser.displayAvatarURL({ dynamic: true, size: 512 }))
+    .setColor(0x5865f2)
+    .addFields(
+      { name: '👤 Nom', value: targetUser.username, inline: true },
+      { name: '🆔 ID', value: targetUser.id, inline: true },
+      { name: '📅 Compte créé le', value: `<t:${Math.floor(targetUser.createdTimestamp / 1000)}:D> (<t:${Math.floor(targetUser.createdTimestamp / 1000)}:R>)`, inline: false }
+    );
+
+  if (targetMember) {
+    const roles = targetMember.roles.cache
+      .filter(r => r.id !== interaction.guild.id)
+      .map(r => r.toString())
+      .join(', ');
+
+    embed.addFields(
+      { name: '📥 A rejoint le serveur le', value: `<t:${Math.floor(targetMember.joinedTimestamp / 1000)}:D> (<t:${Math.floor(targetMember.joinedTimestamp / 1000)}:R>)`, inline: false },
+      { name: '🎭 Rôles', value: roles || 'Aucun', inline: false }
+    );
+  }
+
+  await interaction.editReply({ embeds: [embed] });
+}
+
 // ── Commande /infoaziz — Afficher toutes les fonctionnalités d'Aziz ──
 /**
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
@@ -1642,6 +1689,8 @@ client.on('interactionCreate', async (interaction) => {
       await handleEmbedCommand(interaction);
     } else if (interaction.commandName === 'envoyer') {
       await handleEnvoyerCommand(interaction);
+    } else if (interaction.commandName === 'info') {
+      await handleInfoCommand(interaction);
     } else if (interaction.commandName === 'infoaziz') {
       await handleInfoAzizCommand(interaction);
     }
