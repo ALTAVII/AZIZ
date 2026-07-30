@@ -70,7 +70,7 @@ app.post('/api/auth/discord', async (req, res) => {
 
   try {
     const params = new URLSearchParams({
-      client_id: process.env.DISCORD_CLIENT_ID,
+      client_id: process.env.CLIENT_ID || process.env.DISCORD_CLIENT_ID,
       client_secret: process.env.DISCORD_CLIENT_SECRET,
       grant_type: 'authorization_code',
       code: code,
