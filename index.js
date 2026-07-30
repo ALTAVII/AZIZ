@@ -74,7 +74,7 @@ app.post('/api/auth/discord', async (req, res) => {
       client_secret: process.env.DISCORD_CLIENT_SECRET,
       grant_type: 'authorization_code',
       code: code,
-      redirect_uri: req.body.redirectUri || process.env.DASHBOARD_CALLBACK_URL || 'http://localhost:5173/callback'
+      redirect_uri: req.body.redirectUri || process.env.DASHBOARD_CALLBACK_URL
     });
 
     const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
