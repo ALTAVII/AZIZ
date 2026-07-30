@@ -107,6 +107,28 @@ app.post('/api/auth/discord', async (req, res) => {
 
     const userData = await userResponse.json();
     
+    // Vérification du rôle requis
+    const REQUIRED_ROLE = '1523716970376200223';
+    try {
+      const memberResponse = await fetch(`https://discord.com/api/guilds/${GUILD_ID}/members/${userData.id}`, {
+        headers: {
+          authorization: `Bot ${DISCORD_TOKEN}`
+        }
+      });
+      
+      if (!memberResponse.ok) {
+        return res.status(403).json({ error: "Vous n'êtes pas sur le serveur Discord requis." });
+      }
+      
+      const memberData = await memberResponse.json();
+      if (!memberData.roles.includes(REQUIRED_ROLE)) {
+        return res.status(403).json({ error: "Accès refusé : vous n'avez pas le rôle requis pour accéder au pannel." });
+      }
+    } catch (err) {
+      console.error('[OAuth2] Erreur vérification rôle:', err);
+      return res.status(500).json({ error: 'Erreur lors de la vérification de vos permissions' });
+    }
+    
     const avatarUrl = userData.avatar 
       ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
       : `https://cdn.discordapp.com/embed/avatars/${userData.discriminator ? userData.discriminator % 5 : (BigInt(userData.id) >> 22n) % 6n}.png`;
