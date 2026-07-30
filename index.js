@@ -50,15 +50,18 @@ app.use(express.json());
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*'); // Permet au dashboard d'appeler cette API
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(200);
+  }
   next();
 });
 
 app.get('/', (req, res) => res.send('Bot actif ✅'));
 
 // ── Route OAuth2 (Dashboard) ─────────────────────────────────
-app.get('/api/auth/discord', async (req, res) => {
-  const code = req.query.code;
+app.post('/api/auth/discord', async (req, res) => {
+  const code = req.body.code;
   if (!code) {
     return res.status(400).json({ error: 'Aucun code fourni' });
   }
@@ -66,16 +69,12 @@ app.get('/api/auth/discord', async (req, res) => {
   console.log(`[OAuth2] Code reçu depuis le Dashboard : ${code}`);
 
   try {
-    // ------------------------------------------------------------------
-    // Exemple d'échange du code contre un token Discord (si besoin)
-    // ------------------------------------------------------------------
-    /*
     const params = new URLSearchParams({
       client_id: process.env.DISCORD_CLIENT_ID,
       client_secret: process.env.DISCORD_CLIENT_SECRET,
       grant_type: 'authorization_code',
       code: code,
-      redirect_uri: 'http://localhost:5173/callback' // Doit correspondre à la redirect URI configurée
+      redirect_uri: process.env.DASHBOARD_CALLBACK_URL || 'http://localhost:5173/callback'
     });
 
     const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
@@ -86,14 +85,38 @@ app.get('/api/auth/discord', async (req, res) => {
       }
     });
 
+    if (!tokenResponse.ok) {
+      const errorData = await tokenResponse.text();
+      console.error('[OAuth2] Erreur Token:', errorData);
+      return res.status(tokenResponse.status).json({ error: 'Échec de l\'échange du token' });
+    }
+
     const tokenData = await tokenResponse.json();
-    console.log('[OAuth2] Token Data:', tokenData);
     
-    // Avec tokenData.access_token, vous pouvez faire une requête vers 'https://discord.com/api/users/@me'
-    */
+    // Fetch user info
+    const userResponse = await fetch('https://discord.com/api/users/@me', {
+      headers: {
+        authorization: `${tokenData.token_type} ${tokenData.access_token}`
+      }
+    });
+
+    if (!userResponse.ok) {
+      console.error('[OAuth2] Erreur fetch user:', await userResponse.text());
+      return res.status(userResponse.status).json({ error: 'Échec de la récupération des infos utilisateur' });
+    }
+
+    const userData = await userResponse.json();
     
-    // Pour l'instant on renvoie juste un succès au dashboard
-    return res.json({ success: true, message: 'Code reçu par le bot !' });
+    const avatarUrl = userData.avatar 
+      ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
+      : `https://cdn.discordapp.com/embed/avatars/${userData.discriminator ? userData.discriminator % 5 : (BigInt(userData.id) >> 22n) % 6n}.png`;
+
+    return res.json({ 
+      id: userData.id,
+      username: userData.username, 
+      avatarUrl: avatarUrl,
+      // You can return guilds here if you also fetch them, but for now user info is enough for login
+    });
   } catch (err) {
     console.error('[OAuth2] Erreur:', err);
     return res.status(500).json({ error: 'Erreur interne du serveur' });
