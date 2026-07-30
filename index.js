@@ -45,8 +45,62 @@ const LOG_CONFIG_FILE = path.join(__dirname, 'logConfig.json');
 // Configurez UptimeRobot pour pinger l'URL de ce Repl toutes les 5 min
 // afin que le bot reste actif en permanence.
 const app = express();
+
+app.use(express.json());
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*'); // Permet au dashboard d'appeler cette API
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  next();
+});
+
 app.get('/', (req, res) => res.send('Bot actif ✅'));
-app.listen(PORT, () => console.log(`[Keep-alive] Serveur HTTP sur le port ${PORT}`));
+
+// ── Route OAuth2 (Dashboard) ─────────────────────────────────
+app.get('/api/auth/discord', async (req, res) => {
+  const code = req.query.code;
+  if (!code) {
+    return res.status(400).json({ error: 'Aucun code fourni' });
+  }
+
+  console.log(`[OAuth2] Code reçu depuis le Dashboard : ${code}`);
+
+  try {
+    // ------------------------------------------------------------------
+    // Exemple d'échange du code contre un token Discord (si besoin)
+    // ------------------------------------------------------------------
+    /*
+    const params = new URLSearchParams({
+      client_id: process.env.DISCORD_CLIENT_ID,
+      client_secret: process.env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code',
+      code: code,
+      redirect_uri: 'http://localhost:5173/callback' // Doit correspondre à la redirect URI configurée
+    });
+
+    const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      body: params,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      }
+    });
+
+    const tokenData = await tokenResponse.json();
+    console.log('[OAuth2] Token Data:', tokenData);
+    
+    // Avec tokenData.access_token, vous pouvez faire une requête vers 'https://discord.com/api/users/@me'
+    */
+    
+    // Pour l'instant on renvoie juste un succès au dashboard
+    return res.json({ success: true, message: 'Code reçu par le bot !' });
+  } catch (err) {
+    console.error('[OAuth2] Erreur:', err);
+    return res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+});
+
+app.listen(PORT, () => console.log(`[Serveur HTTP] Démarré sur le port ${PORT}`));
 
 // Variable globale pour suivre qui joue
 let currentPlayingUser = null;
