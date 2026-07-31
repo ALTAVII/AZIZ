@@ -208,6 +208,113 @@ app.delete('/api/bans/:id', verifyDashboardAuth, async (req, res) => {
   }
 });
 
+// --- Role Reactions API ---
+app.get('/api/rolereacts', verifyDashboardAuth, (req, res) => {
+  res.json(loadRoleReactions());
+});
+
+app.post('/api/rolereacts/setup', verifyDashboardAuth, async (req, res) => {
+  try {
+    const { channelId } = req.body;
+    const channel = await client.channels.fetch(channelId);
+    if (!channel) return res.status(404).json({ error: "Salon introuvable" });
+
+    const config = loadRoleReactions();
+    config.channelId = channelId;
+    
+    const embed = buildRoleReactEmbed(config);
+    const message = await channel.send({ embeds: [embed] });
+    config.messageId = message.id;
+    
+    saveRoleReactions(config);
+
+    // Réagir avec les emojis existants
+    for (const emoji of Object.keys(config.roles)) {
+      try { await message.react(emoji); } catch (e) {}
+    }
+
+    res.json(config);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Impossible de configurer le panneau" });
+  }
+});
+
+app.post('/api/rolereacts/roles', verifyDashboardAuth, async (req, res) => {
+  try {
+    const { emoji, roleId, label } = req.body;
+    const config = loadRoleReactions();
+    
+    if (!config.messageId || !config.channelId) {
+      return res.status(400).json({ error: "Aucun panneau configuré. Veuillez d'abord setup le panneau." });
+    }
+
+    config.roles[emoji] = { roleId, label };
+    saveRoleReactions(config);
+
+    const channel = await client.channels.fetch(config.channelId);
+    const message = await channel.messages.fetch(config.messageId);
+    await message.edit({ embeds: [buildRoleReactEmbed(config)] });
+    await message.react(emoji);
+
+    res.json(config);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Erreur lors de l'ajout" });
+  }
+});
+
+app.delete('/api/rolereacts/roles', verifyDashboardAuth, async (req, res) => {
+  try {
+    const { emoji } = req.body;
+    const config = loadRoleReactions();
+    
+    if (config.roles[emoji]) {
+      delete config.roles[emoji];
+      saveRoleReactions(config);
+      
+      if (config.channelId && config.messageId) {
+        try {
+          const channel = await client.channels.fetch(config.channelId);
+          const message = await channel.messages.fetch(config.messageId);
+          await message.edit({ embeds: [buildRoleReactEmbed(config)] });
+          const reaction = message.reactions.cache.get(emoji);
+          if (reaction) await reaction.remove();
+        } catch (e) {
+          console.error("Panneau introuvable pour maj suppression");
+        }
+      }
+    }
+    res.json(config);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Erreur lors de la suppression" });
+  }
+});
+
+// --- Guild Data API (for dropdowns) ---
+app.get('/api/guild/channels', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const channels = guild.channels.cache.filter(c => c.type === 0); // 0 = GUILD_TEXT
+    const list = channels.map(c => ({ id: c.id, name: c.name }));
+    res.json(list);
+  } catch (e) {
+    res.status(500).json({ error: "Impossible de récupérer les salons" });
+  }
+});
+
+app.get('/api/guild/roles', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const roles = guild.roles.cache.map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
+    // Sort roles by position (highest first) if desired, but this is fine.
+    res.json(roles);
+  } catch (e) {
+    res.status(500).json({ error: "Impossible de récupérer les rôles" });
+  }
+});
+
 app.listen(PORT, () => console.log(`[Serveur HTTP] Démarré sur le port ${PORT}`));
 
 // Variable globale pour suivre qui joue
