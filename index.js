@@ -137,11 +137,74 @@ app.post('/api/auth/discord', async (req, res) => {
       id: userData.id,
       username: userData.username, 
       avatarUrl: avatarUrl,
-      // You can return guilds here if you also fetch them, but for now user info is enough for login
+      token: tokenData.access_token
     });
   } catch (err) {
     console.error('[OAuth2] Erreur:', err);
     return res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+});
+
+// --- Middleware d'authentification pour le dashboard ---
+async function verifyDashboardAuth(req, res, next) {
+  const token = req.headers.authorization;
+  if (!token) return res.status(401).json({ error: "Non autorisé" });
+  
+  try {
+    const userRes = await fetch('https://discord.com/api/users/@me', {
+      headers: { authorization: `Bearer ${token}` }
+    });
+    if (!userRes.ok) return res.status(401).json({ error: "Token invalide ou expiré" });
+    const user = await userRes.json();
+    
+    // Vérification du rôle
+    const memberRes = await fetch(`https://discord.com/api/guilds/${GUILD_ID}/members/${user.id}`, {
+      headers: { authorization: `Bot ${DISCORD_TOKEN}` }
+    });
+    if (!memberRes.ok) return res.status(403).json({ error: "Non autorisé sur le serveur" });
+    const member = await memberRes.json();
+    if (!member.roles.includes('1523716970376200223')) {
+       return res.status(403).json({ error: "Accès refusé" });
+    }
+    
+    req.user = user;
+    next();
+  } catch(e) {
+    console.error('[Auth Middleware] Erreur:', e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+}
+
+// --- Routes de gestion (Dashboard) ---
+app.get('/api/bans', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const bans = await guild.bans.fetch();
+    
+    // Ne garder que les bans effectués via la commande /ban du bot (qui commencent par 'Banni par ')
+    const botBans = bans.filter(ban => ban.reason && ban.reason.startsWith('Banni par '));
+    
+    const banList = botBans.map(ban => ({
+      userId: ban.user.id,
+      username: ban.user.username,
+      avatar: ban.user.displayAvatarURL(),
+      reason: ban.reason
+    }));
+    res.json(banList);
+  } catch (error) {
+    console.error('[API Bans] Erreur fetch bans:', error);
+    res.status(500).json({ error: "Impossible de récupérer les bans" });
+  }
+});
+
+app.delete('/api/bans/:id', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    await guild.members.unban(req.params.id, `Débanni via le Dashboard par ${req.user.username}`);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[API Bans] Erreur unban:', error);
+    res.status(500).json({ error: "Impossible de débannir l'utilisateur" });
   }
 });
 
