@@ -241,6 +241,16 @@ const commands = [
         .setDescription('Le fichier (image ou vidéo) à convertir')
         .setRequired(true)
     ),
+  // /svg fichier — Convertit une image en fichier SVG
+  new SlashCommandBuilder()
+    .setName('svg')
+    .setDescription('Convertit une image en fichier SVG')
+    .addAttachmentOption((option) =>
+      option
+        .setName('fichier')
+        .setDescription('L\'image à convertir')
+        .setRequired(true)
+    ),
   // /embed — Créer un message embed
   new SlashCommandBuilder()
     .setName('embed')

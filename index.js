@@ -24,6 +24,7 @@ const sharp = require('sharp');
 const ffmpeg = require('fluent-ffmpeg');
 const ffmpegInstaller = require('@ffmpeg-installer/ffmpeg');
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
+const potrace = require('potrace');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -1390,6 +1391,51 @@ async function handleGifCommand(interaction) {
   }
 }
 
+// ── Commande /svg — Convertit une image en fichier SVG ────
+/**
+ * Convertit l'image fournie en fichier SVG.
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleSvgCommand(interaction) {
+  const attachment = interaction.options.getAttachment('fichier');
+
+  if (!attachment) {
+    return interaction.reply({ content: '❌ Merci d\'envoyer une image.', flags: MessageFlags.Ephemeral });
+  }
+
+  const isImage = attachment.contentType && attachment.contentType.startsWith('image/');
+
+  if (!isImage) {
+    return interaction.reply({ content: '❌ Le fichier doit être une image.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply();
+
+  try {
+    const inputBuffer = await downloadImageBuffer(attachment.url);
+    
+    // Convertir l'image en PNG avec sharp (potrace préfère ça ou les bitmaps purs)
+    const pngBuffer = await sharp(inputBuffer).png().toBuffer();
+
+    const svgString = await new Promise((resolve, reject) => {
+      potrace.trace(pngBuffer, (err, svg) => {
+        if (err) reject(err);
+        else resolve(svg);
+      });
+    });
+
+    const svgBuffer = Buffer.from(svgString);
+    const outputName = attachment.name.replace(/\.[^/.]+$/, "") + '.svg';
+    const file = new AttachmentBuilder(svgBuffer, { name: outputName });
+
+    await interaction.editReply({ content: '✅ Conversion terminée !', files: [file] });
+    console.log(`[svg] Conversion effectuée par ${interaction.user.tag}`);
+  } catch (err) {
+    console.error('[svg] Erreur :', err.message);
+    await interaction.editReply({ content: `❌ Échec de la conversion : ${err.message}` });
+  }
+}
+
 // ── Annonce automatique des nouveautés (CHANGELOG.md) ────────
 /**
  * Parse le fichier CHANGELOG.md et retourne la liste des entrées
@@ -1638,6 +1684,8 @@ client.on('interactionCreate', async (interaction) => {
       await handlePersonnalisationCommand(interaction);
     } else if (interaction.commandName === 'gif') {
       await handleGifCommand(interaction);
+    } else if (interaction.commandName === 'svg') {
+      await handleSvgCommand(interaction);
     } else if (interaction.commandName === 'embed') {
       await handleEmbedCommand(interaction);
     } else if (interaction.commandName === 'envoyer') {
