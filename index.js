@@ -46,8 +46,277 @@ const LOG_CONFIG_FILE = path.join(__dirname, 'logConfig.json');
 // Configurez UptimeRobot pour pinger l'URL de ce Repl toutes les 5 min
 // afin que le bot reste actif en permanence.
 const app = express();
+
+app.use(express.json());
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*'); // Permet au dashboard d'appeler cette API
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(200);
+  }
+  next();
+});
+
 app.get('/', (req, res) => res.send('Bot actif ✅'));
-app.listen(PORT, () => console.log(`[Keep-alive] Serveur HTTP sur le port ${PORT}`));
+
+// ── Route OAuth2 (Dashboard) ─────────────────────────────────
+app.post('/api/auth/discord', async (req, res) => {
+  const code = req.body.code;
+  if (!code) {
+    return res.status(400).json({ error: 'Aucun code fourni' });
+  }
+
+  console.log(`[OAuth2] Code reçu depuis le Dashboard : ${code}`);
+
+  try {
+    const params = new URLSearchParams({
+      client_id: process.env.CLIENT_ID || process.env.DISCORD_CLIENT_ID,
+      client_secret: process.env.DISCORD_CLIENT_SECRET,
+      grant_type: 'authorization_code',
+      code: code,
+      redirect_uri: req.body.redirectUri || process.env.DASHBOARD_CALLBACK_URL
+    });
+
+    const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      body: params,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      }
+    });
+
+    if (!tokenResponse.ok) {
+      const errorData = await tokenResponse.text();
+      console.error('[OAuth2] Erreur Token:', errorData);
+      return res.status(tokenResponse.status).json({ error: 'Échec de l\'échange du token' });
+    }
+
+    const tokenData = await tokenResponse.json();
+    
+    // Fetch user info
+    const userResponse = await fetch('https://discord.com/api/users/@me', {
+      headers: {
+        authorization: `${tokenData.token_type} ${tokenData.access_token}`
+      }
+    });
+
+    if (!userResponse.ok) {
+      console.error('[OAuth2] Erreur fetch user:', await userResponse.text());
+      return res.status(userResponse.status).json({ error: 'Échec de la récupération des infos utilisateur' });
+    }
+
+    const userData = await userResponse.json();
+    
+    // Vérification du rôle requis
+    const REQUIRED_ROLE = '1523716970376200223';
+    try {
+      const memberResponse = await fetch(`https://discord.com/api/guilds/${GUILD_ID}/members/${userData.id}`, {
+        headers: {
+          authorization: `Bot ${DISCORD_TOKEN}`
+        }
+      });
+      
+      if (!memberResponse.ok) {
+        return res.status(403).json({ error: "Vous n'êtes pas sur le serveur Discord requis." });
+      }
+      
+      const memberData = await memberResponse.json();
+      if (!memberData.roles.includes(REQUIRED_ROLE)) {
+        return res.status(403).json({ error: "Accès refusé : vous n'avez pas le rôle requis pour accéder au pannel." });
+      }
+    } catch (err) {
+      console.error('[OAuth2] Erreur vérification rôle:', err);
+      return res.status(500).json({ error: 'Erreur lors de la vérification de vos permissions' });
+    }
+    
+    const avatarUrl = userData.avatar 
+      ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
+      : `https://cdn.discordapp.com/embed/avatars/${userData.discriminator ? userData.discriminator % 5 : (BigInt(userData.id) >> 22n) % 6n}.png`;
+
+    return res.json({ 
+      id: userData.id,
+      username: userData.username, 
+      avatarUrl: avatarUrl,
+      token: tokenData.access_token
+    });
+  } catch (err) {
+    console.error('[OAuth2] Erreur:', err);
+    return res.status(500).json({ error: 'Erreur interne du serveur' });
+  }
+});
+
+// --- Middleware d'authentification pour le dashboard ---
+async function verifyDashboardAuth(req, res, next) {
+  const token = req.headers.authorization;
+  if (!token) return res.status(401).json({ error: "Non autorisé" });
+  
+  try {
+    const userRes = await fetch('https://discord.com/api/users/@me', {
+      headers: { authorization: `Bearer ${token}` }
+    });
+    if (!userRes.ok) return res.status(401).json({ error: "Token invalide ou expiré" });
+    const user = await userRes.json();
+    
+    // Vérification du rôle
+    const memberRes = await fetch(`https://discord.com/api/guilds/${GUILD_ID}/members/${user.id}`, {
+      headers: { authorization: `Bot ${DISCORD_TOKEN}` }
+    });
+    if (!memberRes.ok) return res.status(403).json({ error: "Non autorisé sur le serveur" });
+    const member = await memberRes.json();
+    if (!member.roles.includes('1523716970376200223')) {
+       return res.status(403).json({ error: "Accès refusé" });
+    }
+    
+    req.user = user;
+    next();
+  } catch(e) {
+    console.error('[Auth Middleware] Erreur:', e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+}
+
+// --- Routes de gestion (Dashboard) ---
+app.get('/api/bans', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const bans = await guild.bans.fetch();
+    
+    // Ne garder que les bans effectués via la commande /ban du bot (qui commencent par 'Banni par ')
+    const botBans = bans.filter(ban => ban.reason && ban.reason.startsWith('Banni par '));
+    
+    const banList = botBans.map(ban => ({
+      userId: ban.user.id,
+      username: ban.user.username,
+      avatar: ban.user.displayAvatarURL(),
+      reason: ban.reason
+    }));
+    res.json(banList);
+  } catch (error) {
+    console.error('[API Bans] Erreur fetch bans:', error);
+    res.status(500).json({ error: "Impossible de récupérer les bans" });
+  }
+});
+
+app.delete('/api/bans/:id', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    await guild.members.unban(req.params.id, `Débanni via le Dashboard par ${req.user.username}`);
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[API Bans] Erreur unban:', error);
+    res.status(500).json({ error: "Impossible de débannir l'utilisateur" });
+  }
+});
+
+// --- Role Reactions API ---
+app.get('/api/rolereacts', verifyDashboardAuth, (req, res) => {
+  res.json(loadRoleReactions());
+});
+
+app.post('/api/rolereacts/setup', verifyDashboardAuth, async (req, res) => {
+  try {
+    const { channelId } = req.body;
+    const channel = await client.channels.fetch(channelId);
+    if (!channel) return res.status(404).json({ error: "Salon introuvable" });
+
+    const config = loadRoleReactions();
+    config.channelId = channelId;
+    
+    const embed = buildRoleReactEmbed(config);
+    const message = await channel.send({ embeds: [embed] });
+    config.messageId = message.id;
+    
+    saveRoleReactions(config);
+
+    // Réagir avec les emojis existants
+    for (const emoji of Object.keys(config.roles)) {
+      try { await message.react(emoji); } catch (e) {}
+    }
+
+    res.json(config);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Impossible de configurer le panneau" });
+  }
+});
+
+app.post('/api/rolereacts/roles', verifyDashboardAuth, async (req, res) => {
+  try {
+    const { emoji, roleId, label } = req.body;
+    const config = loadRoleReactions();
+    
+    if (!config.messageId || !config.channelId) {
+      return res.status(400).json({ error: "Aucun panneau configuré. Veuillez d'abord setup le panneau." });
+    }
+
+    config.roles[emoji] = { roleId, label };
+    saveRoleReactions(config);
+
+    const channel = await client.channels.fetch(config.channelId);
+    const message = await channel.messages.fetch(config.messageId);
+    await message.edit({ embeds: [buildRoleReactEmbed(config)] });
+    await message.react(emoji);
+
+    res.json(config);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Erreur lors de l'ajout" });
+  }
+});
+
+app.delete('/api/rolereacts/roles', verifyDashboardAuth, async (req, res) => {
+  try {
+    const { emoji } = req.body;
+    const config = loadRoleReactions();
+    
+    if (config.roles[emoji]) {
+      delete config.roles[emoji];
+      saveRoleReactions(config);
+      
+      if (config.channelId && config.messageId) {
+        try {
+          const channel = await client.channels.fetch(config.channelId);
+          const message = await channel.messages.fetch(config.messageId);
+          await message.edit({ embeds: [buildRoleReactEmbed(config)] });
+          const reaction = message.reactions.cache.get(emoji);
+          if (reaction) await reaction.remove();
+        } catch (e) {
+          console.error("Panneau introuvable pour maj suppression");
+        }
+      }
+    }
+    res.json(config);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Erreur lors de la suppression" });
+  }
+});
+
+// --- Guild Data API (for dropdowns) ---
+app.get('/api/guild/channels', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const channels = guild.channels.cache.filter(c => c.type === 0); // 0 = GUILD_TEXT
+    const list = channels.map(c => ({ id: c.id, name: c.name }));
+    res.json(list);
+  } catch (e) {
+    res.status(500).json({ error: "Impossible de récupérer les salons" });
+  }
+});
+
+app.get('/api/guild/roles', verifyDashboardAuth, async (req, res) => {
+  try {
+    const guild = await client.guilds.fetch(GUILD_ID);
+    const roles = guild.roles.cache.map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
+    // Sort roles by position (highest first) if desired, but this is fine.
+    res.json(roles);
+  } catch (e) {
+    res.status(500).json({ error: "Impossible de récupérer les rôles" });
+  }
+});
+
+app.listen(PORT, () => console.log(`[Serveur HTTP] Démarré sur le port ${PORT}`));
 
 // Variable globale pour suivre qui joue
 let currentPlayingUser = null;
@@ -1291,6 +1560,53 @@ async function handleEnvoyerCommand(interaction) {
   }
 }
 
+// ── Commande /info — Affiche les informations d'un utilisateur ──
+/**
+ * @param {import('discord.js').ChatInputCommandInteraction} interaction
+ */
+async function handleInfoCommand(interaction) {
+  const targetUser = interaction.options.getUser('utilisateur');
+
+  if (!targetUser) {
+    return interaction.reply({ content: '❌ Utilisateur introuvable.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply();
+
+  let targetMember = null;
+  if (interaction.guild) {
+    try {
+      targetMember = await interaction.guild.members.fetch(targetUser.id);
+    } catch (err) {
+      // Ignorer si l'utilisateur n'est pas sur le serveur
+    }
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle(`Informations de ${targetUser.username}`)
+    .setThumbnail(targetUser.displayAvatarURL({ dynamic: true, size: 512 }))
+    .setColor(0x5865f2)
+    .addFields(
+      { name: '👤 Nom', value: targetUser.username, inline: true },
+      { name: '🆔 ID', value: targetUser.id, inline: true },
+      { name: '📅 Compte créé le', value: `<t:${Math.floor(targetUser.createdTimestamp / 1000)}:D> (<t:${Math.floor(targetUser.createdTimestamp / 1000)}:R>)`, inline: false }
+    );
+
+  if (targetMember) {
+    const roles = targetMember.roles.cache
+      .filter(r => r.id !== interaction.guild.id)
+      .map(r => r.toString())
+      .join(', ');
+
+    embed.addFields(
+      { name: '📥 A rejoint le serveur le', value: `<t:${Math.floor(targetMember.joinedTimestamp / 1000)}:D> (<t:${Math.floor(targetMember.joinedTimestamp / 1000)}:R>)`, inline: false },
+      { name: '🎭 Rôles', value: roles || 'Aucun', inline: false }
+    );
+  }
+
+  await interaction.editReply({ embeds: [embed] });
+}
+
 // ── Commande /infoaziz — Afficher toutes les fonctionnalités d'Aziz ──
 /**
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
@@ -1690,6 +2006,8 @@ client.on('interactionCreate', async (interaction) => {
       await handleEmbedCommand(interaction);
     } else if (interaction.commandName === 'envoyer') {
       await handleEnvoyerCommand(interaction);
+    } else if (interaction.commandName === 'info') {
+      await handleInfoCommand(interaction);
     } else if (interaction.commandName === 'infoaziz') {
       await handleInfoAzizCommand(interaction);
     }

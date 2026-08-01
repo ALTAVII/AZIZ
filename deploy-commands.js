@@ -293,7 +293,18 @@ const commands = [
         .setName('message')
         .setDescription('Le message à envoyer')
         .setRequired(true)
-    ),  // /infoaziz — Afficher toutes les fonctionnalités d'Aziz
+    ),  // /info @user — Affiche les informations d'un utilisateur
+  new SlashCommandBuilder()
+    .setName('info')
+    .setDescription("Affiche les informations d'un utilisateur")
+    .addUserOption((option) =>
+      option
+        .setName('utilisateur')
+        .setDescription("L'utilisateur dont afficher les informations")
+        .setRequired(true)
+    ),
+
+  // /infoaziz — Afficher toutes les fonctionnalités d'Aziz
   new SlashCommandBuilder()
     .setName('infoaziz')
     .setDescription('Affiche toutes les fonctionnalités et commandes du bot'),
