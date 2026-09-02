@@ -1,6 +1,5 @@
 // ============================================================
 // index.js — Bot Discord "Dictature de l'Élite Support"
-// Système de tickets par message privé (DM)
 // ============================================================
 
 require('dotenv').config();
@@ -33,12 +32,8 @@ const path = require('path');
 const DISCORD_TOKEN      = process.env.DISCORD_TOKEN;
 const GUILD_ID           = process.env.GUILD_ID;
 const STAFF_ROLE_ID      = process.env.STAFF_ROLE_ID;
-const TICKET_CATEGORY_ID = process.env.TICKET_CATEGORY_ID || null;
-// Utilisateur à mentionner à l'ouverture d'un ticket (au lieu du rôle entier)
-const NOTIFY_USER_ID     = process.env.NOTIFY_USER_ID || null;
 const PORT               = process.env.PORT || 3000;
 
-const TICKETS_FILE = path.join(__dirname, 'tickets.json');
 const ROLE_REACTIONS_FILE = path.join(__dirname, 'roleReactions.json');
 const LOG_CONFIG_FILE = path.join(__dirname, 'logConfig.json');
 
@@ -321,27 +316,7 @@ app.listen(PORT, () => console.log(`[Serveur HTTP] Démarré sur le port ${PORT}
 // Variable globale pour suivre qui joue
 let currentPlayingUser = null;
 
-// ── Chargement / sauvegarde des tickets ─────────────────────
-/**
- * Charge la correspondance { userId: channelId } depuis tickets.json
- * @returns {Object}
- */
-function loadTickets() {
-  try {
-    const data = fs.readFileSync(TICKETS_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch {
-    return {};
-  }
-}
 
-/**
- * Sauvegarde la correspondance { userId: channelId } dans tickets.json
- * @param {Object} tickets
- */
-function saveTickets(tickets) {
-  fs.writeFileSync(TICKETS_FILE, JSON.stringify(tickets, null, 2), 'utf-8');
-}
 
 // ── Chargement / sauvegarde des rôles-réactions ─────────────
 /**
@@ -437,267 +412,10 @@ function cleanUsername(username) {
     .slice(0, 32);
 }
 
-/**
- * Construit l'embed de style "Dictature de l'Élite Support"
- * @param {string} description — texte du corps de l'embed
- * @param {string} botAvatarURL — URL de l'avatar du bot
- * @returns {EmbedBuilder}
- */
-function buildSupportEmbed(description, botAvatarURL) {
-  return new EmbedBuilder()
-    .setAuthor({
-      name: "Aziz",
-      iconURL: botAvatarURL,
-    })
-    .setColor(0x8B0000) // Rouge bordeaux
-    .setDescription(description);
-}
 
-// ── Création d'un ticket ──────────────────────────────────────
-/**
- * Crée un salon de ticket dans la catégorie dédiée, envoie
- * le message récapitulatif au staff, et confirme à l'utilisateur en DM.
- *
- * @param {import('discord.js').Message} dmMessage — message DM reçu
- * @param {import('discord.js').Guild} guild
- * @param {Object} tickets — objet tickets en mémoire
- */
-async function createTicket(dmMessage, guild, tickets) {
-  const user = dmMessage.author;
 
-  // 1. Trouver ou créer la catégorie "▬▬▬🎫 Tickets ▬▬▬"
-  let category;
-  if (TICKET_CATEGORY_ID) {
-    category = guild.channels.cache.get(TICKET_CATEGORY_ID);
-  }
-  if (!category) {
-    category = guild.channels.cache.find(
-      (c) => c.type === ChannelType.GuildCategory && c.name === '🎫 Tickets'
-    );
-  }
-  if (!category) {
-    category = await guild.channels.create({
-      name: '🎫 Tickets',
-      type: ChannelType.GuildCategory,
-      permissionOverwrites: [
-        {
-          id: guild.roles.everyone,
-          deny: [PermissionFlagsBits.ViewChannel],
-        },
-        {
-          id: STAFF_ROLE_ID,
-          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
-        },
-        {
-          id: client.user.id,
-          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
-        },
-      ],
-    });
-  }
 
-  // 2. Créer le salon textuel privé dans la catégorie
-  const channelName = `ticket-${cleanUsername(user.username)}`;
-  const ticketChannel = await guild.channels.create({
-    name: channelName,
-    type: ChannelType.GuildText,
-    parent: category.id,
-    permissionOverwrites: [
-      {
-        id: guild.roles.everyone,
-        deny: [PermissionFlagsBits.ViewChannel],
-      },
-      {
-        id: STAFF_ROLE_ID,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-      },
-      {
-        id: client.user.id,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-      },
-    ],
-  });
 
-  // 3. Envoyer le récapitulatif dans le salon du ticket
-  const recapEmbed = new EmbedBuilder()
-    .setColor(0x8B0000)
-    .setTitle('📩 Nouveau ticket')
-    .addFields(
-      { name: 'Utilisateur', value: `<@${user.id}> (${user.tag})` },
-      { name: 'Message', value: dmMessage.content || '*(aucun contenu texte)*' }
-    )
-    .setTimestamp();
-
-  await ticketChannel.send({
-    content: `${NOTIFY_USER_ID ? `<@${NOTIFY_USER_ID}>` : `<@&${STAFF_ROLE_ID}>`} — Nouveau ticket de <@${user.id}>`,
-    embeds: [recapEmbed],
-  });
-
-  // 4. Stocker l'association userId → channelId
-  tickets[user.id] = ticketChannel.id;
-  saveTickets(tickets);
-
-  // 5. Répondre à l'utilisateur en DM avec l'embed de confirmation
-  const confirmEmbed = buildSupportEmbed(
-    'Salut !\nMerci pour ton message.\nCelui-ci a été transféré au Staff, s\'il contient des informations manquantes, merci de les compléter.',
-    client.user.displayAvatarURL()
-  );
-
-  try {
-    await user.send({ embeds: [confirmEmbed] });
-  } catch (err) {
-    console.error(`[createTicket] Impossible d'envoyer le DM de confirmation à ${user.tag}:`, err.message);
-  }
-
-  console.log(`[createTicket] Ticket créé : ${channelName} pour ${user.tag}`);
-}
-
-// ── Relay d'un message DM vers le salon existant ─────────────
-/**
- * Relaie un message DM d'un utilisateur ayant déjà un ticket ouvert
- * vers le salon correspondant.
- *
- * @param {import('discord.js').Message} dmMessage
- * @param {import('discord.js').Guild} guild
- * @param {string} channelId
- */
-async function relayMessageToChannel(dmMessage, guild, channelId) {
-  const user = dmMessage.author;
-  const channel = guild.channels.cache.get(channelId);
-
-  if (!channel) {
-    console.warn(`[relayMessage] Salon introuvable pour l'utilisateur ${user.tag} (channelId: ${channelId})`);
-    return false;
-  }
-
-  const relayEmbed = new EmbedBuilder()
-    .setColor(0x2b2d31)
-    .setAuthor({
-      name: `📩 ${user.tag}`,
-      iconURL: user.displayAvatarURL({ dynamic: true }),
-    })
-    .setDescription(dmMessage.content || '*(aucun contenu texte)*')
-    .setTimestamp();
-
-  await channel.send({ embeds: [relayEmbed] });
-  console.log(`[relayMessage] Message de ${user.tag} relayé dans #${channel.name}`);
-  return true;
-}
-
-// ── Commande /r — répondre à l'utilisateur en DM ─────────────
-/**
- * Gère la commande slash "/r" : envoie un DM à l'utilisateur du ticket
- * et confirme l'envoi dans le salon.
- *
- * @param {import('discord.js').ChatInputCommandInteraction} interaction
- * @param {Object} tickets
- */
-async function handleReplyCommand(interaction, tickets) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-  const channel = interaction.channel;
-
-  // Vérifier que la commande est utilisée dans un salon de ticket
-  const userId = Object.keys(tickets).find((id) => tickets[id] === channel.id);
-  if (!userId) {
-    return interaction.editReply({ content: '❌ Cette commande ne peut être utilisée que dans un salon de ticket.' });
-  }
-
-  const messageText = interaction.options.getString('message');
-
-  // Récupérer l'utilisateur Discord
-  let targetUser;
-  try {
-    targetUser = await client.users.fetch(userId);
-  } catch {
-    return interaction.editReply({ content: '❌ Impossible de récupérer l\'utilisateur lié à ce ticket.' });
-  }
-
-  // Récupérer le membre dans le serveur pour avoir son rôle et pseudo
-  let moderatorLabel = interaction.user.username;
-  try {
-    const guild = client.guilds.cache.get(GUILD_ID);
-    const member = await guild.members.fetch(interaction.user.id);
-    const displayName = member.displayName;
-    // Rôle le plus élevé (hors @everyone)
-    const topRole = member.roles.cache
-      .filter((r) => r.name !== '@everyone')
-      .sort((a, b) => b.position - a.position)
-      .first();
-    const roleLabel = topRole ? topRole.name : null;
-    moderatorLabel = roleLabel
-      ? `**(${roleLabel}) ${displayName}**`
-      : `**${displayName}**`;
-  } catch {
-    moderatorLabel = `**${interaction.user.username}**`;
-  }
-
-  try {
-    await targetUser.send({ content: `${moderatorLabel} : ${messageText}` });
-
-    // Confirmer dans le salon du ticket avec un simple message texte
-    await channel.send({ content: `${moderatorLabel} : ${messageText}` });
-    await interaction.editReply({ content: '✅ Message envoyé avec succès.' });
-  } catch (err) {
-    // Avertir si le DM n'a pas pu être livré
-    const errorEmbed = new EmbedBuilder()
-      .setColor(0xed4245)
-      .setDescription(`⚠️ Impossible d'envoyer le DM à **${targetUser.tag}** (DMs fermés ou bot bloqué).`)
-      .setTimestamp();
-
-    await channel.send({ embeds: [errorEmbed] });
-    await interaction.editReply({ content: '⚠️ Le message n\'a pas pu être délivré à l\'utilisateur.' });
-  }
-}
-
-// ── Commande /close — fermer un ticket ───────────────────────
-/**
- * Gère la commande slash "/close" : notifie l'utilisateur, supprime
- * l'association et supprime le salon du ticket.
- *
- * @param {import('discord.js').ChatInputCommandInteraction} interaction
- * @param {Object} tickets
- */
-async function closeTicket(interaction, tickets) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-  const channel = interaction.channel;
-
-  const userId = Object.keys(tickets).find((id) => tickets[id] === channel.id);
-  if (!userId) {
-    return interaction.editReply({ content: '❌ Ce salon n\'est pas un ticket actif.' });
-  }
-
-  // Notifier l'utilisateur en DM
-  let targetUser;
-  try {
-    targetUser = await client.users.fetch(userId);
-    const closeEmbed = buildSupportEmbed(
-      'Ton ticket a été fermé par le Staff.\nSi tu as d\'autres questions, n\'hésite pas à nous contacter à nouveau.',
-      client.user.displayAvatarURL()
-    );
-    await targetUser.send({ embeds: [closeEmbed] });
-  } catch {
-    console.warn(`[closeTicket] DM de fermeture non livré à l'userId ${userId}`);
-  }
-
-  // Supprimer l'association du stockage
-  delete tickets[userId];
-  saveTickets(tickets);
-
-  // Confirmer puis supprimer le salon après un court délai
-  await interaction.editReply({ content: '✅ Ticket fermé. Le salon sera supprimé dans 5 secondes.' });
-
-  setTimeout(async () => {
-    try {
-      await channel.delete('Ticket fermé par le Staff');
-    } catch (err) {
-      console.error('[closeTicket] Erreur lors de la suppression du salon:', err.message);
-    }
-  }, 5000);
-
-  console.log(`[closeTicket] Ticket fermé pour userId ${userId} par ${interaction.user.tag}`);
-}
 
 // ── Événements Discord ────────────────────────────────────────
 
@@ -707,43 +425,6 @@ client.once('ready', async () => {
   await checkAndAnnounceNouveaute();
 });
 
-// Réception des messages (DMs uniquement)
-client.on('messageCreate', async (message) => {
-  try {
-    // Ignorer les messages du bot lui-même et des autres bots
-    if (message.author.bot) return;
-
-    // Traiter uniquement les messages privés (DM)
-    if (message.channel.type !== ChannelType.DM) return;
-
-    const tickets = loadTickets();
-    const guild = await client.guilds.fetch(GUILD_ID).catch(() => null);
-
-    if (!guild) {
-      console.error('[messageCreate] Guild introuvable. Vérifiez GUILD_ID.');
-      return;
-    }
-
-    // Assurer que le cache du guild est peuplé
-    await guild.channels.fetch();
-
-    if (tickets[message.author.id]) {
-      // Ticket déjà ouvert → relayer le message dans le salon existant
-      const success = await relayMessageToChannel(message, guild, tickets[message.author.id]);
-      if (!success) {
-        // Le salon a été supprimé manuellement, on nettoie et recrée un ticket
-        delete tickets[message.author.id];
-        saveTickets(tickets);
-        await createTicket(message, guild, tickets);
-      }
-    } else {
-      // Aucun ticket ouvert → en créer un nouveau
-      await createTicket(message, guild, tickets);
-    }
-  } catch (err) {
-    console.error('[messageCreate] Erreur non gérée :', err.message);
-  }
-});
 
 // ── Commande /jouer ───────────────────────────────────────────
 /**
@@ -1280,108 +961,6 @@ https://wiki.rage.mp/wiki/Interiors_and_Locations`,
   });
 }
 
-// ── Commande /open — ouvrir un ticket vers un utilisateur ────
-/**
- * Crée un ticket initié par le staff et DM l'utilisateur ciblé.
- *
- * @param {import('discord.js').ChatInputCommandInteraction} interaction
- * @param {Object} tickets
- */
-async function handleOpenCommand(interaction, tickets) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-  const targetUser = interaction.options.getUser('utilisateur');
-  const messageText = interaction.options.getString('message');
-  const guild = client.guilds.cache.get(GUILD_ID);
-
-  // Vérifier qu'un ticket n'est pas déjà ouvert pour cet utilisateur
-  if (tickets[targetUser.id]) {
-    const existingChannel = guild.channels.cache.get(tickets[targetUser.id]);
-    return interaction.editReply({
-      content: `⚠️ Un ticket est déjà ouvert pour **${targetUser.tag}** : <#${existingChannel?.id ?? tickets[targetUser.id]}>.`,
-    });
-  }
-
-  // Récupérer le label du modérateur (rôle + pseudo)
-  let moderatorLabel = `**${interaction.user.username}**`;
-  try {
-    const member = await guild.members.fetch(interaction.user.id);
-    const displayName = member.displayName;
-    const topRole = member.roles.cache
-      .filter((r) => r.name !== '@everyone')
-      .sort((a, b) => b.position - a.position)
-      .first();
-    moderatorLabel = topRole
-      ? `**(${topRole.name}) ${displayName}**`
-      : `**${displayName}**`;
-  } catch { /* conserve le fallback */ }
-
-  // Créer la catégorie / le salon de ticket
-  let category;
-  if (TICKET_CATEGORY_ID) category = guild.channels.cache.get(TICKET_CATEGORY_ID);
-  if (!category) {
-    category = guild.channels.cache.find(
-      (c) => c.type === ChannelType.GuildCategory && c.name === '▬▬▬🎫 Tickets ▬▬▬'
-    );
-  }
-  if (!category) {
-    category = await guild.channels.create({
-      name: '▬▬▬🎫 Tickets ▬▬▬',
-      type: ChannelType.GuildCategory,
-      permissionOverwrites: [
-        { id: guild.roles.everyone, deny: [PermissionFlagsBits.ViewChannel] },
-        { id: STAFF_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
-        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
-      ],
-    });
-  }
-
-  const channelName = `ticket-${cleanUsername(targetUser.username)}`;
-  const ticketChannel = await guild.channels.create({
-    name: channelName,
-    type: ChannelType.GuildText,
-    parent: category.id,
-    permissionOverwrites: [
-      { id: guild.roles.everyone, deny: [PermissionFlagsBits.ViewChannel] },
-      { id: STAFF_ROLE_ID, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
-      { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
-    ],
-  });
-
-  // Récapitulatif dans le salon du ticket
-  const recapEmbed = new EmbedBuilder()
-    .setColor(0x8B0000)
-    .setTitle('📤 Ticket ouvert par le Staff')
-    .addFields(
-      { name: 'Utilisateur', value: `<@${targetUser.id}> (${targetUser.tag})` },
-      { name: 'Message', value: messageText }
-    )
-    .setTimestamp();
-
-  await ticketChannel.send({
-    content: `${NOTIFY_USER_ID ? `<@${NOTIFY_USER_ID}>` : `<@&${STAFF_ROLE_ID}>`} — Ticket ouvert vers <@${targetUser.id}>`,
-    embeds: [recapEmbed],
-  });
-
-  // Stocker l'association
-  tickets[targetUser.id] = ticketChannel.id;
-  saveTickets(tickets);
-
-  // DM à l'utilisateur ciblé — message du staff + embed de confirmation
-  try {
-    const confirmEmbed = buildSupportEmbed(
-      'Salut !\nUn membre du Staff t\'a contacté. Voici son message ci-dessous.',
-      client.user.displayAvatarURL()
-    );
-    await targetUser.send({ embeds: [confirmEmbed] });
-    await targetUser.send({ content: `${moderatorLabel} : ${messageText}` });
-  } catch {
-    await ticketChannel.send({ content: `⚠️ Impossible d'envoyer le DM à **${targetUser.tag}** (DMs fermés ou bot bloqué).` });
-  }
-
-  await interaction.editReply({ content: `✅ Ticket créé dans <#${ticketChannel.id}> et DM envoyé à **${targetUser.tag}**.` });
-  console.log(`[openTicket] Ticket ouvert par ${interaction.user.tag} vers ${targetUser.tag}`);
-}
 
 // ── Commande /personnalisation — nom / avatar / bannière du bot ─
 /**
@@ -1620,7 +1199,7 @@ async function handleInfoAzizCommand(interaction) {
     const commands = await interaction.guild.commands.fetch();
     
     commands.forEach(cmd => {
-      const adminCmds = ['musique', 'son', 'rolereact-setup', 'rolereact-add', 'rolereact-remove', 'open', 'clear', 'warn', 'personnalisation', 'embed', 'envoyer'];
+      const adminCmds = ['musique', 'son', 'rolereact-setup', 'rolereact-add', 'rolereact-remove', 'clear', 'warn', 'personnalisation', 'embed', 'envoyer'];
       const modCmds = ['kick', 'ban', 'unban', 'timeout', 'untimeout'];
       const isAdminOrMod = adminCmds.includes(cmd.name) || modCmds.includes(cmd.name);
       description += `**/${cmd.name}** ${isAdminOrMod ? '*(Admin/Mod)*' : ''} : ${cmd.description}\n`;
@@ -1630,8 +1209,6 @@ async function handleInfoAzizCommand(interaction) {
     description += "*(Impossible de charger la liste des commandes dynamiquement)*\n";
   }
 
-  description += "\n**Fonctionnalités en Message Privé (DM) :**\n";
-  description += "**Tickets de Support** : Envoie-moi n'importe quel autre message pour ouvrir un ticket avec le staff.\n";
 
   const embed = new EmbedBuilder()
     .setTitle("ℹ️ Informations & Fonctionnalités d'Aziz")
@@ -1934,7 +1511,7 @@ client.on('interactionCreate', async (interaction) => {
     const hasAdminRole = interaction.member && interaction.member.roles && interaction.member.roles.cache.has(adminRoleID);
     const hasAdminPerm = interaction.member && interaction.member.permissions && interaction.member.permissions.has(PermissionFlagsBits.Administrator);
 
-    const adminCommands = ['musique', 'son', 'rolereact-setup', 'rolereact-add', 'rolereact-remove', 'open', 'clear', 'warn', 'personnalisation', 'embed', 'envoyer'];
+    const adminCommands = ['musique', 'son', 'rolereact-setup', 'rolereact-add', 'rolereact-remove', 'clear', 'warn', 'personnalisation', 'embed', 'envoyer'];
     if (adminCommands.includes(interaction.commandName)) {
       if (!hasAdminPerm && !hasAdminRole) {
         return interaction.reply({ content: '❌ Tu n\'as pas la permission d\'utiliser cette commande (Administrateur ou rôle requis).', flags: MessageFlags.Ephemeral });
@@ -1954,18 +1531,11 @@ client.on('interactionCreate', async (interaction) => {
     }
     // =======================================================
 
-    const tickets = loadTickets();
 
     if (interaction.commandName === 'jouer') {
       await handleJouerCommand(interaction);
     } else if (interaction.commandName === 'stop') {
       await handleStopCommand(interaction);
-    } else if (interaction.commandName === 'r') {
-      await handleReplyCommand(interaction, tickets);
-    } else if (interaction.commandName === 'close') {
-      await closeTicket(interaction, tickets);
-    } else if (interaction.commandName === 'open') {
-      await handleOpenCommand(interaction, tickets);
     } else if (interaction.commandName === 'musique') {
       await handleMusiqueCommand(interaction);
     } else if (interaction.commandName === 'son') {

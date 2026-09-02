@@ -19,21 +19,6 @@ if (!TOKEN || !CLIENT_ID || !GUILD_ID) {
 
 // Définition des commandes slash (Guild)
 const commands = [
-  // /r [message] — Répondre à l'utilisateur en DM depuis un salon de ticket
-  new SlashCommandBuilder()
-    .setName('r')
-    .setDescription("Répondre à l'utilisateur de ce ticket en DM")
-    .addStringOption((option) =>
-      option
-        .setName('message')
-        .setDescription('Le message à envoyer à l\'utilisateur')
-        .setRequired(true)
-    ),
-
-  // /close — Fermer un ticket
-  new SlashCommandBuilder()
-    .setName('close')
-    .setDescription('Fermer ce ticket et notifier l\'utilisateur'),
 
   // /musique @user — Rend muet un utilisateur 1 min (admin seulement)
   new SlashCommandBuilder()
@@ -102,22 +87,7 @@ const commands = [
     .setName('ipl')
     .setDescription('Explique ce qu\'est un IPL dans GTA V / RAGE MP'),
 
-  // /open @user [message] — Ouvrir un ticket vers un utilisateur depuis le serveur
-  new SlashCommandBuilder()
-    .setName('open')
-    .setDescription('Ouvrir un ticket et contacter un utilisateur par DM')
-    .addUserOption((option) =>
-      option
-        .setName('utilisateur')
-        .setDescription('L\'utilisateur à contacter')
-        .setRequired(true)
-    )
-    .addStringOption((option) =>
-      option
-        .setName('message')
-        .setDescription('Le message initial à envoyer à l\'utilisateur')
-        .setRequired(true)
-    ),  // /clear — Vide entièrement le salon en le clonant puis supprimant l'original
+  // /clear — Vide entièrement le salon en le clonant puis supprimant l'original
   new SlashCommandBuilder()
     .setName('clear')
     .setDescription('Vide entièrement ce salon (clone + suppression de l\'original)'),  // /rappel temps raison — Ping l'auteur dans ce salon une fois le délai écoulé
