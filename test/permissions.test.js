@@ -1,0 +1,41 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { PermissionFlagsBits } = require('discord.js');
+const { canUse } = require('../src/utils/permissions');
+const { ADMIN_ROLE_ID } = require('../src/config');
+
+/** Fabrique une interaction minimale avec un membre ayant ces rôles / permissions. */
+function interactionWith({ roles = [], permissions = [] } = {}, hasMember = true) {
+  if (!hasMember) return { member: null };
+  const roleSet = new Set(roles);
+  const permSet = new Set(permissions);
+  return {
+    member: { roles: { cache: { has: (id) => roleSet.has(id) } }, permissions: { has: (p) => permSet.has(p) } },
+  };
+}
+
+test('sans restriction : tout le monde peut utiliser la commande', () => {
+  assert.equal(canUse(interactionWith(), undefined), true);
+  assert.equal(canUse(interactionWith({}, false), undefined), true);
+});
+
+test('admin : rôle dédié ou permission Administrateur, sinon refus', () => {
+  assert.equal(canUse(interactionWith({ roles: [ADMIN_ROLE_ID] }), 'admin'), true);
+  assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.Administrator] }), 'admin'), true);
+  assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.BanMembers] }), 'admin'), false);
+  assert.equal(canUse(interactionWith(), 'admin'), false);
+});
+
+test('admin : refusé en DM (pas de membre)', () => {
+  assert.equal(canUse(interactionWith({}, false), 'admin'), false);
+});
+
+test('modération : la permission précise suffit, les admins passent aussi', () => {
+  const access = { mod: PermissionFlagsBits.KickMembers };
+
+  assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.KickMembers] }), access), true);
+  assert.equal(canUse(interactionWith({ roles: [ADMIN_ROLE_ID] }), access), true);
+  assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.Administrator] }), access), true);
+  assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.BanMembers] }), access), false);
+  assert.equal(canUse(interactionWith({}, false), access), false);
+});

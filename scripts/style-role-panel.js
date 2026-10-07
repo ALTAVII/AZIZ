@@ -1,35 +1,28 @@
 // ============================================================
 // style-role-panel.js — Applique une couleur et un emoji (icône
 // de rôle) à chaque rôle du panneau de rôles-réactions.
-// Usage : node style-role-panel.js
+// Usage : node scripts/style-role-panel.js
 // ============================================================
 
-require('dotenv').config();
-
+const { DISCORD_TOKEN: TOKEN, GUILD_ID } = require('../src/config');
 const { Client, GatewayIntentBits } = require('discord.js');
-const fs = require('fs');
-const path = require('path');
-
-const TOKEN    = process.env.DISCORD_TOKEN;
-const GUILD_ID = process.env.GUILD_ID;
-
-const ROLE_REACTIONS_FILE = path.join(__dirname, 'roleReactions.json');
+const { loadRoleReactions } = require('../src/services/roleReactions');
 
 // Couleur adaptée à chaque jeu (hex Discord)
 const COLORS = {
   'League of Legends': 0x0ac8b9, // teal LoL
-  'Valorant': 0x5865f2,          // bleu Valorant
-  'Fortnite': 0x8c52ff,          // violet Fortnite
-  'Minecraft': 0x5e7c16,         // vert herbe
-  'Meccha Chameleon': 0x2ecc71,  // vert caméléon
-  'Among Us': 0xc51111,          // rouge imposteur
+  Valorant: 0x5865f2, // bleu Valorant
+  Fortnite: 0x8c52ff, // violet Fortnite
+  Minecraft: 0x5e7c16, // vert herbe
+  'Meccha Chameleon': 0x2ecc71, // vert caméléon
+  'Among Us': 0xc51111, // rouge imposteur
 };
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 client.once('clientReady', async () => {
   try {
-    const config = JSON.parse(fs.readFileSync(ROLE_REACTIONS_FILE, 'utf-8'));
+    const config = loadRoleReactions();
     const guild = await client.guilds.fetch(GUILD_ID);
     await guild.roles.fetch();
 

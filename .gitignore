@@ -1,2 +1,7 @@
 **/node_modules
 .env
+.vs/
+
+# Sauvegardes automatiques de fichiers JSON illisibles + fichiers temporaires d'écriture
+*.corrupt-*
+*.tmp
