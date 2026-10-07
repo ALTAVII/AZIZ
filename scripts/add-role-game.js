@@ -1,25 +1,18 @@
 // ============================================================
 // add-role-game.js — Ajoute un jeu au panneau de rôles-réactions
 // existant (config roleReactions.json).
-// Usage : node add-role-game.js "Nom du jeu" "emoji"
+// Usage : node scripts/add-role-game.js "Nom du jeu" "emoji"
 // ============================================================
 
-require('dotenv').config();
-
-const { Client, GatewayIntentBits, EmbedBuilder } = require('discord.js');
-const fs = require('fs');
-const path = require('path');
-
-const TOKEN    = process.env.DISCORD_TOKEN;
-const GUILD_ID = process.env.GUILD_ID;
-
-const ROLE_REACTIONS_FILE = path.join(__dirname, 'roleReactions.json');
+const { DISCORD_TOKEN: TOKEN, GUILD_ID } = require('../src/config');
+const { Client, GatewayIntentBits } = require('discord.js');
+const { loadRoleReactions, updateRoleReactions, buildRoleReactEmbed } = require('../src/services/roleReactions');
 
 const label = process.argv[2];
 const emoji = process.argv[3];
 
 if (!label || !emoji) {
-  console.error('Usage : node add-role-game.js "Nom du jeu" "emoji"');
+  console.error('Usage : node scripts/add-role-game.js "Nom du jeu" "emoji"');
   process.exit(1);
 }
 
@@ -27,8 +20,8 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 client.once('clientReady', async () => {
   try {
-    const config = JSON.parse(fs.readFileSync(ROLE_REACTIONS_FILE, 'utf-8'));
-    if (!config.messageId || !config.channelId) {
+    const existing = loadRoleReactions();
+    if (!existing.messageId || !existing.channelId) {
       console.error('❌ Aucun panneau existant trouvé dans roleReactions.json.');
       process.exit(1);
     }
@@ -48,23 +41,14 @@ client.once('clientReady', async () => {
       console.log(`ℹ️ Rôle existant réutilisé : ${label}`);
     }
 
-    config.roles[emoji] = { roleId: role.id, label };
-
-    const description = Object.entries(config.roles)
-      .map(([em, data]) => `${em}  —  **${data.label}**`)
-      .join('\n');
-
-    const embed = new EmbedBuilder()
-      .setTitle('🎮 Rôles par jeu')
-      .setDescription(`Réagis avec l'emoji correspondant à un jeu pour obtenir le rôle associé (et retire ta réaction pour le retirer) !\n\n${description}`)
-      .setColor(0x5865f2);
+    const config = updateRoleReactions((current) => {
+      current.roles[emoji] = { roleId: role.id, label };
+    });
 
     const channel = await client.channels.fetch(config.channelId);
     const message = await channel.messages.fetch(config.messageId);
-    await message.edit({ embeds: [embed] });
+    await message.edit({ embeds: [buildRoleReactEmbed(config)] });
     await message.react(emoji);
-
-    fs.writeFileSync(ROLE_REACTIONS_FILE, JSON.stringify(config, null, 2), 'utf-8');
 
     console.log(`✅ ${label} (${emoji}) ajouté au panneau.`);
   } catch (err) {
