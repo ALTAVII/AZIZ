@@ -15,7 +15,7 @@ module.exports = {
     let description = '**Voici toutes mes fonctionnalités (Commandes Serveur) :**\n\n';
 
     try {
-      const commands = await interaction.guild.commands.fetch();
+      const commands = await interaction.client.application.commands.fetch();
 
       commands.forEach((cmd) => {
         // Les commandes à accès restreint sont signalées d'après leur déclaration `access`

@@ -1,13 +1,44 @@
 // ============================================================
 // roleReactions.js — Configuration et affichage du panneau de rôles-réactions
-// Structure : { channelId, messageId, roles: { emoji: { roleId, label } } }
+// Fichier : { guilds: { <guildId>: { channelId, messageId, roles: { emoji: { roleId, label } } } } }
+// Un ancien fichier à plat (un seul panneau) est migré vers GUILD_ID.
 // ============================================================
 
 const { EmbedBuilder } = require('discord.js');
-const { ROLE_REACTIONS_FILE } = require('../config');
+const { ROLE_REACTIONS_FILE, GUILD_ID } = require('../config');
 const { createJsonStore } = require('../utils/jsonStore');
 
-const store = createJsonStore(ROLE_REACTIONS_FILE, () => ({ channelId: null, messageId: null, roles: {} }));
+const store = createJsonStore(ROLE_REACTIONS_FILE, () => ({ guilds: {} }));
+
+const emptyConfig = () => ({ channelId: null, messageId: null, roles: {} });
+
+/** Charge le fichier en migrant l'ancien format à plat vers GUILD_ID. */
+function loadAll() {
+  const { guilds, channelId, messageId, roles } = store.load();
+  if (roles && GUILD_ID && !guilds[GUILD_ID]) {
+    return { guilds: { ...guilds, [GUILD_ID]: { channelId, messageId, roles } } };
+  }
+  return { guilds };
+}
+
+/** Configuration du panneau d'un serveur (par défaut : le serveur principal). */
+function loadRoleReactions(guildId = GUILD_ID) {
+  return { ...emptyConfig(), ...loadAll().guilds[guildId] };
+}
+
+function saveRoleReactions(config, guildId = GUILD_ID) {
+  const all = loadAll();
+  all.guilds[guildId] = config;
+  store.save(all);
+}
+
+/** Modifie la configuration d'un serveur et la sauvegarde. Retourne la configuration à jour. */
+function updateRoleReactions(mutate, guildId = GUILD_ID) {
+  const config = loadRoleReactions(guildId);
+  mutate(config);
+  saveRoleReactions(config, guildId);
+  return config;
+}
 
 /**
  * Construit l'embed listant les jeux disponibles et leur emoji.
@@ -29,8 +60,8 @@ function buildRoleReactEmbed(config) {
 }
 
 module.exports = {
-  loadRoleReactions: store.load,
-  saveRoleReactions: store.save,
-  updateRoleReactions: store.update,
+  loadRoleReactions,
+  saveRoleReactions,
+  updateRoleReactions,
   buildRoleReactEmbed,
 };

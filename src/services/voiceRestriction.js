@@ -4,7 +4,6 @@
 // ============================================================
 
 const { MessageFlags } = require('discord.js');
-const { GUILD_ID } = require('../config');
 const { createLogger } = require('../logger');
 
 const DURATION_MS = 60 * 1000;
@@ -27,7 +26,8 @@ async function applyTemporaryVoiceRestriction(
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const targetUser = interaction.options.getUser('utilisateur');
-  const guild = interaction.client.guilds.cache.get(GUILD_ID);
+  const guild = interaction.guild;
+  if (!guild) return interaction.editReply({ content: '❌ Cette commande fonctionne uniquement sur un serveur.' });
 
   let member;
   try {

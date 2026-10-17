@@ -14,13 +14,13 @@ module.exports = {
 
     const emoji = interaction.options.getString('emoji');
 
-    if (!loadRoleReactions().roles[emoji]) {
+    if (!loadRoleReactions(interaction.guildId).roles[emoji]) {
       return interaction.editReply({ content: `❌ Aucun jeu n'est associé à ${emoji}.` });
     }
 
     const config = updateRoleReactions((current) => {
       delete current.roles[emoji];
-    });
+    }, interaction.guildId);
 
     try {
       const channel = await interaction.client.channels.fetch(config.channelId);

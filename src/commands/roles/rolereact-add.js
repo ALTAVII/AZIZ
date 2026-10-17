@@ -18,7 +18,7 @@ module.exports = {
   async execute(interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    if (!loadRoleReactions().messageId) {
+    if (!loadRoleReactions(interaction.guildId).messageId) {
       return interaction.editReply({
         content: "❌ Aucun panneau n'existe encore. Utilise `/rolereact-setup` d'abord.",
       });
@@ -30,7 +30,7 @@ module.exports = {
 
     const config = updateRoleReactions((current) => {
       current.roles[emoji] = { roleId: role.id, label };
-    });
+    }, interaction.guildId);
 
     try {
       const channel = await interaction.client.channels.fetch(config.channelId);

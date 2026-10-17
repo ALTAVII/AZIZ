@@ -48,7 +48,7 @@ test("droits d'accès : mêmes commandes admin / modération qu'avant le découp
   });
 });
 
-test('seules /jouer et /stop sont globales (accessibles en DM)', () => {
+test('seules /jouer et /stop sont accessibles en DM, les autres sont limitées aux serveurs', () => {
   const { guildCommands, globalCommands } = buildPayloads(commands);
 
   assert.deepEqual(globalCommands.map((c) => c.name).sort(), ['jouer', 'stop']);
@@ -56,6 +56,10 @@ test('seules /jouer et /stop sont globales (accessibles en DM)', () => {
   for (const command of globalCommands) {
     assert.deepEqual(command.contexts, [0, 1, 2]);
     assert.deepEqual(command.integration_types, [0, 1]);
+  }
+  for (const command of guildCommands) {
+    assert.deepEqual(command.contexts, [0]);
+    assert.deepEqual(command.integration_types, [0]);
   }
 });
 

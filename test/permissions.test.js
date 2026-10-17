@@ -2,14 +2,15 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
 const { canUse } = require('../src/utils/permissions');
-const { ADMIN_ROLE_ID } = require('../src/config');
+const { ADMIN_ROLE_ID, GUILD_ID } = require('../src/config');
 
 /** Fabrique une interaction minimale avec un membre ayant ces rôles / permissions. */
-function interactionWith({ roles = [], permissions = [] } = {}, hasMember = true) {
+function interactionWith({ roles = [], permissions = [], guildId = GUILD_ID } = {}, hasMember = true) {
   if (!hasMember) return { member: null };
   const roleSet = new Set(roles);
   const permSet = new Set(permissions);
   return {
+    guildId,
     member: { roles: { cache: { has: (id) => roleSet.has(id) } }, permissions: { has: (p) => permSet.has(p) } },
   };
 }
@@ -24,6 +25,15 @@ test('admin : rôle dédié ou permission Administrateur, sinon refus', () => {
   assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.Administrator] }), 'admin'), true);
   assert.equal(canUse(interactionWith({ permissions: [PermissionFlagsBits.BanMembers] }), 'admin'), false);
   assert.equal(canUse(interactionWith(), 'admin'), false);
+});
+
+test('admin : le rôle dédié ne compte pas sur un autre serveur (permission Administrateur requise)', () => {
+  if (!GUILD_ID) return;
+  assert.equal(canUse(interactionWith({ roles: [ADMIN_ROLE_ID], guildId: 'autre' }), 'admin'), false);
+  assert.equal(
+    canUse(interactionWith({ permissions: [PermissionFlagsBits.Administrator], guildId: 'autre' }), 'admin'),
+    true,
+  );
 });
 
 test('admin : refusé en DM (pas de membre)', () => {
