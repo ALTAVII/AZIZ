@@ -28,6 +28,9 @@ function buildPayloads(commands) {
       json.integration_types = [0, 1];
       globalCommands.push(json);
     } else {
+      // Serveurs uniquement (pas de DM), installable sur n'importe quel serveur
+      json.contexts = [0];
+      json.integration_types = [0];
       guildCommands.push(json);
     }
   }
@@ -40,8 +43,8 @@ function buildPayloads(commands) {
  * @param {import('discord.js').Collection<string, object>} [commands]
  */
 async function deployCommands(commands = loadCommands()) {
-  if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID) {
-    throw new Error('Variables manquantes : DISCORD_TOKEN, CLIENT_ID et GUILD_ID sont requis.');
+  if (!DISCORD_TOKEN || !CLIENT_ID) {
+    throw new Error('Variables manquantes : DISCORD_TOKEN et CLIENT_ID sont requis.');
   }
 
   const { guildCommands, globalCommands } = buildPayloads(commands);
@@ -49,15 +52,18 @@ async function deployCommands(commands = loadCommands()) {
 
   log.info('Enregistrement des commandes slash...');
 
-  // Au niveau du serveur (Guild) — instantané
-  await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: guildCommands });
-  log.info(`${guildCommands.length} commandes de serveur enregistrées`);
-
-  // Global (pour les DMs)
-  await rest.put(Routes.applicationCommands(CLIENT_ID), { body: globalCommands });
+  // Toutes les commandes sont globales : disponibles sur tous les serveurs où le bot est invité
+  // (la propagation d'une nouvelle commande par Discord peut prendre jusqu'à ~1 h).
+  await rest.put(Routes.applicationCommands(CLIENT_ID), { body: [...guildCommands, ...globalCommands] });
   log.info(
-    `${globalCommands.length} commandes globales enregistrées (${globalCommands.map((c) => '/' + c.name).join(', ')})`,
+    `${guildCommands.length + globalCommands.length} commandes globales enregistrées (dont en DM : ${globalCommands.map((c) => '/' + c.name).join(', ')})`,
   );
+
+  // Retire les anciennes commandes propres au serveur principal, sinon elles apparaissent en double
+  if (GUILD_ID) {
+    await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: [] });
+    log.info('Anciennes commandes du serveur principal supprimées (remplacées par les globales)');
+  }
 }
 
 module.exports = { deployCommands, buildPayloads };

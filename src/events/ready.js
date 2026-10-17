@@ -1,5 +1,4 @@
 const { Events } = require('discord.js');
-const { GUILD_ID } = require('../config');
 const { checkAndAnnounceNouveaute } = require('../services/changelog');
 const { createLogger } = require('../logger');
 
@@ -11,7 +10,7 @@ module.exports = {
 
   async execute(client) {
     log.info(`Connecté en tant que ${client.user.tag}`);
-    log.info(`Prêt ! Guild cible : ${GUILD_ID}`);
+    log.info(`Prêt ! Présent sur ${client.guilds.cache.size} serveur(s)`);
 
     try {
       await checkAndAnnounceNouveaute(client);

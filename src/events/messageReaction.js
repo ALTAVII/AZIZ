@@ -3,7 +3,6 @@
 // selon la réaction ajoutée / retirée sur le panneau.
 // ============================================================
 
-const { GUILD_ID } = require('../config');
 const { loadRoleReactions } = require('../services/roleReactions');
 const { createLogger } = require('../logger');
 
@@ -17,7 +16,10 @@ const log = createLogger('rolereact');
 async function handleRoleReaction(reaction, user, action) {
   if (user.bot) return;
 
-  const config = loadRoleReactions();
+  const guild = reaction.message.guild;
+  if (!guild) return;
+
+  const config = loadRoleReactions(guild.id);
   if (!config.messageId || reaction.message.id !== config.messageId) return;
 
   // Résoudre les partials (réaction/message non mis en cache)
@@ -33,7 +35,6 @@ async function handleRoleReaction(reaction, user, action) {
   if (!roleEntry) return;
 
   try {
-    const guild = reaction.message.client.guilds.cache.get(GUILD_ID);
     const member = await guild.members.fetch(user.id);
     if (action === 'add') {
       await member.roles.add(roleEntry.roleId);

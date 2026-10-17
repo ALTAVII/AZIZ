@@ -4,11 +4,12 @@
 // Une commande déclare `access` :
 //   - absent                            → tout le monde
 //   - 'admin'                           → permission Administrateur ou rôle ADMIN_ROLE_ID
+//                                     (ce rôle n'est reconnu que sur le serveur principal GUILD_ID)
 //   - { mod: PermissionFlagsBits.X }    → permission X, ou accès admin
 // ============================================================
 
 const { PermissionFlagsBits } = require('discord.js');
-const { ADMIN_ROLE_ID } = require('../config');
+const { ADMIN_ROLE_ID, GUILD_ID } = require('../config');
 
 /**
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
@@ -19,7 +20,8 @@ function canUse(interaction, access) {
   if (!access) return true;
 
   const member = interaction.member;
-  const hasAdminRole = Boolean(member?.roles?.cache?.has(ADMIN_ROLE_ID));
+  const isHomeGuild = !GUILD_ID || interaction.guildId === GUILD_ID;
+  const hasAdminRole = isHomeGuild && Boolean(member?.roles?.cache?.has(ADMIN_ROLE_ID));
   const hasAdminPerm = Boolean(member?.permissions?.has(PermissionFlagsBits.Administrator));
   if (hasAdminRole || hasAdminPerm) return true;
 
