@@ -48,6 +48,7 @@ function loadCommands() {
     if (commands.has(command.data.name)) {
       throw new Error(`Commande en double : /${command.data.name} (${relative})`);
     }
+    command.category = relative.split(path.sep)[0];
     commands.set(command.data.name, command);
   }
 
