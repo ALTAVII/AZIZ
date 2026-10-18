@@ -63,9 +63,9 @@ test('seules /jouer et /stop sont accessibles en DM, les autres sont limitées a
   }
 });
 
-test('les boutons clear / perso / playgame sont routés vers un gestionnaire', () => {
+test('les boutons clear / help / perso / playgame sont routés vers un gestionnaire', () => {
   const handlers = collectButtonHandlers(commands);
 
-  assert.deepEqual([...handlers.keys()].sort(), ['clear', 'perso', 'playgame']);
+  assert.deepEqual([...handlers.keys()].sort(), ['clear', 'help', 'perso', 'playgame']);
   for (const handler of handlers.values()) assert.equal(typeof handler, 'function');
 });

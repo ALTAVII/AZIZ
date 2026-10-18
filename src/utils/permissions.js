@@ -20,7 +20,8 @@ function canUse(interaction, access) {
   if (!access) return true;
 
   const member = interaction.member;
-  const isHomeGuild = !GUILD_ID || interaction.guildId === GUILD_ID;
+  // Sans GUILD_ID, aucun serveur n'est « principal » : le rôle n'est alors reconnu nulle part
+  const isHomeGuild = Boolean(GUILD_ID) && interaction.guildId === GUILD_ID;
   const hasAdminRole = isHomeGuild && Boolean(member?.roles?.cache?.has(ADMIN_ROLE_ID));
   const hasAdminPerm = Boolean(member?.permissions?.has(PermissionFlagsBits.Administrator));
   if (hasAdminRole || hasAdminPerm) return true;
