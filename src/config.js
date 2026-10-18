@@ -14,12 +14,10 @@ module.exports = {
 
   DISCORD_TOKEN: process.env.DISCORD_TOKEN,
   CLIENT_ID: process.env.CLIENT_ID || process.env.DISCORD_CLIENT_ID,
-  CLIENT_SECRET: process.env.DISCORD_CLIENT_SECRET,
   GUILD_ID: process.env.GUILD_ID,
-  DASHBOARD_CALLBACK_URL: process.env.DASHBOARD_CALLBACK_URL,
   PORT: process.env.PORT || 3000,
 
-  // Rôle donnant accès aux commandes d'administration et au dashboard
+  // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',
 
   // Fichiers de données (à la racine du projet)

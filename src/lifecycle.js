@@ -8,7 +8,7 @@
 // ============================================================
 
 const playing = require('./services/playing');
-const { stopServer } = require('./server');
+const { stopServer } = require('./keepAlive');
 const { createLogger } = require('./logger');
 
 const log = createLogger('process');
