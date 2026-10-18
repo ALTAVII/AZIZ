@@ -5,7 +5,6 @@ const { createLogger } = require('../../logger');
 const log = createLogger('ban');
 
 // /ban @user raison — Bannit un utilisateur du serveur
-// Le motif commence par "Banni par " : le dashboard s'en sert pour lister les bans faits via le bot.
 module.exports = {
   access: { mod: PermissionFlagsBits.BanMembers },
   data: new SlashCommandBuilder()

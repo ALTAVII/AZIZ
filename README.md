@@ -1,6 +1,6 @@
 # Aziz — Bot Discord « Dictature de l'Élite Support »
 
-Bot Discord (discord.js v14) avec une API Express pour le dashboard.
+Bot Discord (discord.js v14) avec un mini serveur HTTP de keep-alive.
 
 ## Démarrage
 
@@ -26,7 +26,7 @@ src/
   commands/<catégorie>/  UNE commande par fichier
   events/                événements Discord (ready, interactions, réactions)
   services/              logique partagée (rôles-réactions, changelog, déploiement…)
-  server/                API Express du dashboard + keep-alive
+  keepAlive.js           mini serveur HTTP de keep-alive
   utils/                 JSON atomique, permissions, fetch avec timeout
 scripts/                 scripts de maintenance à lancer à la main (voir ci-dessous)
 test/                    tests (npm test)

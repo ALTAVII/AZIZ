@@ -5,14 +5,14 @@
 //   src/commands/   une commande par fichier (définition + exécution)
 //   src/events/     événements Discord (ready, interactions, réactions)
 //   src/services/   logique partagée (rôles-réactions, changelog, déploiement…)
-//   src/server/     API Express du dashboard + keep-alive
+//   src/keepAlive.js  mini serveur HTTP de keep-alive
 // ============================================================
 
 const { DISCORD_TOKEN } = require('./src/config');
 const { createClient } = require('./src/client');
 const { loadCommands } = require('./src/commands');
 const { registerEvents } = require('./src/events');
-const { startServer } = require('./src/server');
+const { startServer } = require('./src/keepAlive');
 const { deployCommands } = require('./src/services/deployCommands');
 const { installProcessHandlers } = require('./src/lifecycle');
 const { createLogger } = require('./src/logger');
@@ -33,7 +33,7 @@ async function main() {
   deployCommands(client.commands).catch((err) => log.error("Échec de l'enregistrement des commandes :", err));
 
   try {
-    resources.server = await startServer(client);
+    resources.server = await startServer();
   } catch (err) {
     log.error('Impossible de démarrer le serveur HTTP :', err);
     return shutdown('serveur HTTP indisponible', 1);
