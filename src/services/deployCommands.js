@@ -59,10 +59,22 @@ async function deployCommands(commands = loadCommands()) {
     `${guildCommands.length + globalCommands.length} commandes globales enregistrées (dont en DM : ${globalCommands.map((c) => '/' + c.name).join(', ')})`,
   );
 
-  // Retire les anciennes commandes propres au serveur principal, sinon elles apparaissent en double
+  // Retire les anciennes commandes propres au serveur principal, sinon elles apparaissent en double.
+  // Fait seulement s'il en reste (donc une fois), et après l'enregistrement global réussi ;
+  // un échec ici n'invalide pas le déploiement.
   if (GUILD_ID) {
-    await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: [] });
-    log.info('Anciennes commandes du serveur principal supprimées (remplacées par les globales)');
+    try {
+      const route = Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID);
+      const stale = await rest.get(route);
+      if (stale.length) {
+        await rest.put(route, { body: [] });
+        log.info(
+          `${stale.length} ancienne(s) commande(s) du serveur principal supprimée(s) (remplacées par les globales)`,
+        );
+      }
+    } catch (err) {
+      log.warn(`Nettoyage des anciennes commandes du serveur principal impossible : ${err.message}`);
+    }
   }
 }
 

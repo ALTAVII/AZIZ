@@ -16,11 +16,15 @@ const log = createLogger('rolereact');
 async function handleRoleReaction(reaction, user, action) {
   if (user.bot) return;
 
-  const guild = reaction.message.guild;
-  if (!guild) return;
+  // guildId est présent même sur un message partiel (non mis en cache), contrairement à `message.guild`
+  const guildId = reaction.message.guildId;
+  if (!guildId) return;
 
-  const config = loadRoleReactions(guild.id);
+  const config = loadRoleReactions(guildId);
   if (!config.messageId || reaction.message.id !== config.messageId) return;
+
+  const guild = reaction.client.guilds.cache.get(guildId);
+  if (!guild) return;
 
   // Résoudre les partials (réaction/message non mis en cache)
   try {
