@@ -61,22 +61,23 @@ function buildPage(client, user, page) {
       .setDescription(lines.length > DESCRIPTION_LIMIT ? `${lines.slice(0, DESCRIPTION_LIMIT - 1)}…` : lines);
   }
 
-  const customId = (target) => `help-${target}-${user.id}`;
+  // Suffixe par bouton : deux boutons peuvent viser la même page (ex. Accueil et Précédent sur la page 2), or les customId doivent être uniques
+  const customId = (target, role) => `help-${Math.max(target, 0)}-${user.id}-${role}`;
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(customId(0))
+      .setCustomId(customId(0, 'home'))
       .setEmoji('🏠')
       .setLabel('Accueil')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(current === 0),
     new ButtonBuilder()
-      .setCustomId(customId(current - 1))
+      .setCustomId(customId(current - 1, 'prev'))
       .setEmoji('◀️')
       .setLabel('Précédent')
       .setStyle(ButtonStyle.Primary)
       .setDisabled(current === 0),
     new ButtonBuilder()
-      .setCustomId(customId(current + 1))
+      .setCustomId(customId(current + 1, 'next'))
       .setEmoji('▶️')
       .setLabel('Suivant')
       .setStyle(ButtonStyle.Primary)
@@ -86,7 +87,7 @@ function buildPage(client, user, page) {
   return { embeds: [embed], components: [row] };
 }
 
-/** Bouton de navigation : customId "help-<page>-<userId>" (le contrôle de l'utilisateur est fait en amont). */
+/** Bouton de navigation : customId "help-<page>-<userId>-<bouton>" (le contrôle de l'utilisateur est fait en amont). */
 async function handleHelpButton(interaction, type) {
   const page = Number.parseInt(type, 10) || 0;
   await interaction.update(buildPage(interaction.client, interaction.user, page));
