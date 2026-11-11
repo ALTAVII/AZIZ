@@ -1,9 +1,9 @@
 // ============================================================
 // Rôles-réactions : attribution / retrait automatique du rôle
-// selon la réaction ajoutée / retirée sur le panneau.
+// selon la réaction ajoutée / retirée sur le panneau ou un message configuré.
 // ============================================================
 
-const { loadRoleReactions } = require('../services/roleReactions');
+const { findRoleReaction } = require('../services/roleReactions');
 const { createLogger } = require('../logger');
 
 const log = createLogger('rolereact');
@@ -20,12 +20,6 @@ async function handleRoleReaction(reaction, user, action) {
   const guildId = reaction.message.guildId;
   if (!guildId) return;
 
-  const config = loadRoleReactions(guildId);
-  if (!config.messageId || reaction.message.id !== config.messageId) return;
-
-  const guild = reaction.client.guilds.cache.get(guildId);
-  if (!guild) return;
-
   // Résoudre les partials (réaction/message non mis en cache)
   try {
     if (reaction.partial) await reaction.fetch();
@@ -34,9 +28,18 @@ async function handleRoleReaction(reaction, user, action) {
     return;
   }
 
-  const emojiKey = reaction.emoji.id ? `<:${reaction.emoji.name}:${reaction.emoji.id}>` : reaction.emoji.name;
-  const roleEntry = config.roles[emojiKey];
+  const emojiKey = reaction.emoji.id
+    ? reaction.emoji.animated
+      ? `<a:${reaction.emoji.name}:${reaction.emoji.id}>`
+      : `<:${reaction.emoji.name}:${reaction.emoji.id}>`
+    : reaction.emoji.name;
+
+  const roleEntry = findRoleReaction(guildId, reaction.message.id, emojiKey, reaction.emoji);
   if (!roleEntry) return;
+
+  const guild =
+    reaction.client.guilds.cache.get(guildId) || (await reaction.client.guilds.fetch(guildId).catch(() => null));
+  if (!guild) return;
 
   try {
     const member = await guild.members.fetch(user.id);

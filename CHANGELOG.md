@@ -2,6 +2,9 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.9.0 - 2026-11-11
+- Ajout du support des rôles-réactions sur les messages déjà existants (via `/rolereact-add`, `/rolereact-remove` et `/rolereact-setup` en fournissant un lien ou l'ID d'un message).
+
 ## 1.8.0 - 2026-07-06 par @iamk7l
 - Mise à jour visuelle du profil du bot : Ajout de la nouvelle bannière personnalisée.
 

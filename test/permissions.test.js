@@ -1,3 +1,4 @@
+process.env.GUILD_ID = process.env.GUILD_ID || '123456789012345678';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
