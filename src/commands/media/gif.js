@@ -12,14 +12,39 @@ ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
 const log = createLogger('gif');
 
+// Réglages par niveau de qualité : la clé est le nombre d'images par seconde des vidéos.
+// (Un GIF stocke ses délais en centièmes de seconde : 30 fps ≈ 33 fps réels, 50 fps = 2 cs, la limite fiable.)
+const PALETTE = 'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5';
+const QUALITIES = {
+  15: {
+    videoFilter: `fps=15,scale=480:-1:flags=lanczos,${PALETTE}`,
+    image: { gif: { colours: 128, effort: 7 } },
+  },
+  30: {
+    videoFilter: `fps=30,scale=480:-1:flags=lanczos,${PALETTE}`,
+    image: { gif: { colours: 256, effort: 10, dither: 1 } },
+  },
+  50: {
+    videoFilter: `fps=50,scale=480:-1:flags=lanczos,${PALETTE}`,
+    image: { gif: { colours: 256, effort: 10, dither: 1 } },
+  },
+};
+const DEFAULT_QUALITY = '15';
+
+/** Image → GIF selon le niveau de qualité. */
+function imageToGif(inputBuffer, quality) {
+  return sharp(inputBuffer).gif(quality.image.gif).toBuffer();
+}
+
 /**
  * Convertit une vidéo en GIF avec ffmpeg. Les fichiers temporaires vivent dans un
  * dossier dédié, toujours supprimé à la fin (succès ou erreur).
  * @param {Buffer} inputBuffer
  * @param {string} originalName Nom du fichier d'origine (pour conserver l'extension)
+ * @param {{ videoFilter: string }} quality
  * @returns {Promise<Buffer>}
  */
-async function videoToGif(inputBuffer, originalName) {
+async function videoToGif(inputBuffer, originalName, quality) {
   const extension = path.extname(originalName || '');
   const safeExtension = /^\.[a-z0-9]{1,5}$/i.test(extension) ? extension : '';
 
@@ -32,7 +57,7 @@ async function videoToGif(inputBuffer, originalName) {
 
     await new Promise((resolve, reject) => {
       ffmpeg(tempInput)
-        .outputOptions(['-vf', 'fps=10,scale=320:-1:flags=lanczos', '-loop', '0'])
+        .outputOptions(['-vf', quality.videoFilter, '-loop', '0'])
         .toFormat('gif')
         .on('end', resolve)
         .on('error', reject)
@@ -52,10 +77,21 @@ module.exports = {
     .setDescription('Convertit une image ou une vidéo en GIF')
     .addAttachmentOption((option) =>
       option.setName('fichier').setDescription('Le fichier (image ou vidéo) à convertir').setRequired(true),
+    )
+    .addStringOption((option) =>
+      option
+        .setName('qualité')
+        .setDescription(`Qualité du GIF en images par seconde (défaut : ${DEFAULT_QUALITY} fps)`)
+        .addChoices(
+          { name: '15 fps (léger)', value: '15' },
+          { name: '30 fps (lourd)', value: '30' },
+          { name: '50 fps (très lourd)', value: '50' },
+        ),
     ),
 
   async execute(interaction) {
     const attachment = interaction.options.getAttachment('fichier');
+    const quality = QUALITIES[interaction.options.getString('qualité') ?? DEFAULT_QUALITY];
 
     if (!attachment) {
       return interaction.reply({
@@ -79,8 +115,8 @@ module.exports = {
     try {
       const inputBuffer = await downloadBuffer(attachment.url);
       const gifBuffer = isImage
-        ? await sharp(inputBuffer).gif().toBuffer()
-        : await videoToGif(inputBuffer, attachment.name);
+        ? await imageToGif(inputBuffer, quality)
+        : await videoToGif(inputBuffer, attachment.name, quality);
 
       const outputName = attachment.name.replace(/\.[^/.]+$/, '') + '.gif';
       const file = new AttachmentBuilder(gifBuffer, { name: outputName });
