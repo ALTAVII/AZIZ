@@ -14,18 +14,20 @@ const log = createLogger('gif');
 
 // Réglages par niveau de qualité : la clé est le nombre d'images par seconde des vidéos.
 // (Un GIF stocke ses délais en centièmes de seconde : 30 fps ≈ 33 fps réels, 50 fps = 2 cs, la limite fiable.)
-const PALETTE = 'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5';
+// La conversion se fait en deux passes (palette puis GIF) pour ne pas garder toutes les images en mémoire,
+// ce qui provoquait un SIGKILL (manque de RAM) sur les vidéos longues.
+const MAX_VIDEO_SECONDS = 15;
 const QUALITIES = {
   15: {
-    videoFilter: `fps=15,scale=480:-1:flags=lanczos,${PALETTE}`,
+    scaleFilter: 'fps=15,scale=480:-1:flags=lanczos',
     image: { gif: { colours: 128, effort: 7 } },
   },
   30: {
-    videoFilter: `fps=30,scale=480:-1:flags=lanczos,${PALETTE}`,
+    scaleFilter: 'fps=30,scale=480:-1:flags=lanczos',
     image: { gif: { colours: 256, effort: 10, dither: 1 } },
   },
   50: {
-    videoFilter: `fps=50,scale=480:-1:flags=lanczos,${PALETTE}`,
+    scaleFilter: 'fps=50,scale=480:-1:flags=lanczos',
     image: { gif: { colours: 256, effort: 10, dither: 1 } },
   },
 };
@@ -41,7 +43,7 @@ function imageToGif(inputBuffer, quality) {
  * dossier dédié, toujours supprimé à la fin (succès ou erreur).
  * @param {Buffer} inputBuffer
  * @param {string} originalName Nom du fichier d'origine (pour conserver l'extension)
- * @param {{ videoFilter: string }} quality
+ * @param {{ scaleFilter: string }} quality
  * @returns {Promise<Buffer>}
  */
 async function videoToGif(inputBuffer, originalName, quality) {
@@ -55,14 +57,32 @@ async function videoToGif(inputBuffer, originalName, quality) {
 
     await fs.writeFile(tempInput, inputBuffer);
 
-    await new Promise((resolve, reject) => {
+    const tempPalette = path.join(tempDir, 'palette.png');
+    const run = (command) =>
+      new Promise((resolve, reject) => command.on('end', resolve).on('error', reject).run());
+
+    // Passe 1 : génération de la palette
+    await run(
       ffmpeg(tempInput)
-        .outputOptions(['-vf', quality.videoFilter, '-loop', '0'])
+        .outputOptions([
+          '-t', String(MAX_VIDEO_SECONDS),
+          '-vf', `${quality.scaleFilter},palettegen=stats_mode=diff`,
+          '-threads', '1',
+          '-frames:v', '1',
+          '-update', '1',
+        ])
+        .output(tempPalette),
+    );
+
+    // Passe 2 : création du GIF avec la palette
+    await run(
+      ffmpeg(tempInput)
+        .input(tempPalette)
+        .complexFilter(`[0:v]${quality.scaleFilter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5`)
+        .outputOptions(['-t', String(MAX_VIDEO_SECONDS), '-loop', '0', '-threads', '1'])
         .toFormat('gif')
-        .on('end', resolve)
-        .on('error', reject)
-        .save(tempOutput);
-    });
+        .output(tempOutput),
+    );
 
     return await fs.readFile(tempOutput);
   } finally {
