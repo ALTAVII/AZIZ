@@ -17,25 +17,61 @@ const log = createLogger('gif');
 // La conversion se fait en deux passes (palette puis GIF) pour ne pas garder toutes les images en mémoire,
 // ce qui provoquait un SIGKILL (manque de RAM) sur les vidéos longues.
 const MAX_VIDEO_SECONDS = 15;
+// Taille maximale du GIF envoyé. Au-delà, on réduit la largeur puis les fps et on recommence.
+const MAX_GIF_BYTES = 10 * 1000 * 1000;
+const VIDEO_WIDTH = 480;
+const MIN_WIDTH = 120;
+const MIN_FPS = 5;
 const QUALITIES = {
   15: {
-    scaleFilter: 'fps=15,scale=480:-1:flags=lanczos',
+    fps: 15,
     image: { gif: { colours: 128, effort: 7 } },
   },
   30: {
-    scaleFilter: 'fps=30,scale=480:-1:flags=lanczos',
+    fps: 30,
     image: { gif: { colours: 256, effort: 10, dither: 1 } },
   },
   50: {
-    scaleFilter: 'fps=50,scale=480:-1:flags=lanczos',
+    fps: 50,
     image: { gif: { colours: 256, effort: 10, dither: 1 } },
   },
 };
 const DEFAULT_QUALITY = '15';
 
+/**
+ * Réencode en réduisant la largeur (puis les fps) jusqu'à passer sous MAX_GIF_BYTES.
+ * @param {(settings: { width: number, fps: number }) => Promise<Buffer>} encode
+ * @param {{ width: number, fps: number }} initial
+ * @returns {Promise<Buffer>}
+ */
+async function fitUnderLimit(encode, { width, fps }) {
+  for (;;) {
+    const gif = await encode({ width, fps });
+    if (gif.length <= MAX_GIF_BYTES) return gif;
+
+    if (width > MIN_WIDTH) {
+      // La taille varie à peu près comme la surface, avec 10 % de marge.
+      const ratio = Math.sqrt(MAX_GIF_BYTES / gif.length) * 0.9;
+      width = Math.max(MIN_WIDTH, Math.floor(width * ratio));
+    } else if (fps > MIN_FPS) {
+      fps = Math.max(MIN_FPS, Math.floor(fps / 2));
+    } else {
+      throw new Error('impossible de descendre sous 10 Mo, essaie un fichier plus court ou plus petit.');
+    }
+  }
+}
+
 /** Image → GIF selon le niveau de qualité. */
-function imageToGif(inputBuffer, quality) {
-  return sharp(inputBuffer).gif(quality.image.gif).toBuffer();
+async function imageToGif(inputBuffer, quality) {
+  const { width } = await sharp(inputBuffer).metadata();
+  return fitUnderLimit(
+    (settings) =>
+      sharp(inputBuffer)
+        .resize({ width: settings.width, withoutEnlargement: true })
+        .gif(quality.image.gif)
+        .toBuffer(),
+    { width, fps: MIN_FPS },
+  );
 }
 
 /**
@@ -43,7 +79,7 @@ function imageToGif(inputBuffer, quality) {
  * dossier dédié, toujours supprimé à la fin (succès ou erreur).
  * @param {Buffer} inputBuffer
  * @param {string} originalName Nom du fichier d'origine (pour conserver l'extension)
- * @param {{ scaleFilter: string }} quality
+ * @param {{ fps: number }} quality
  * @returns {Promise<Buffer>}
  */
 async function videoToGif(inputBuffer, originalName, quality) {
@@ -61,30 +97,37 @@ async function videoToGif(inputBuffer, originalName, quality) {
     const run = (command) =>
       new Promise((resolve, reject) => command.on('end', resolve).on('error', reject).run());
 
-    // Passe 1 : génération de la palette
-    await run(
-      ffmpeg(tempInput)
-        .outputOptions([
-          '-t', String(MAX_VIDEO_SECONDS),
-          '-vf', `${quality.scaleFilter},palettegen=stats_mode=diff`,
-          '-threads', '1',
-          '-frames:v', '1',
-          '-update', '1',
-        ])
-        .output(tempPalette),
-    );
+    const encode = async ({ width, fps }) => {
+      const scaleFilter = `fps=${fps},scale=${width}:-1:flags=lanczos`;
 
-    // Passe 2 : création du GIF avec la palette
-    await run(
-      ffmpeg(tempInput)
-        .input(tempPalette)
-        .complexFilter(`[0:v]${quality.scaleFilter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5`)
-        .outputOptions(['-t', String(MAX_VIDEO_SECONDS), '-loop', '0', '-threads', '1'])
-        .toFormat('gif')
-        .output(tempOutput),
-    );
+      // Passe 1 : génération de la palette
+      await run(
+        ffmpeg(tempInput)
+          .outputOptions([
+            '-y',
+            '-t', String(MAX_VIDEO_SECONDS),
+            '-vf', `${scaleFilter},palettegen=stats_mode=diff`,
+            '-threads', '1',
+            '-frames:v', '1',
+            '-update', '1',
+          ])
+          .output(tempPalette),
+      );
 
-    return await fs.readFile(tempOutput);
+      // Passe 2 : création du GIF avec la palette
+      await run(
+        ffmpeg(tempInput)
+          .input(tempPalette)
+          .complexFilter(`[0:v]${scaleFilter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5`)
+          .outputOptions(['-y', '-t', String(MAX_VIDEO_SECONDS), '-loop', '0', '-threads', '1'])
+          .toFormat('gif')
+          .output(tempOutput),
+      );
+
+      return fs.readFile(tempOutput);
+    };
+
+    return await fitUnderLimit(encode, { width: VIDEO_WIDTH, fps: quality.fps });
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
   }
