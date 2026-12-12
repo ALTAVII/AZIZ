@@ -19,8 +19,8 @@ const ADMIN_COMMANDS = [
   'envoyer',
 ];
 
-test('les 24 commandes sont chargées', () => {
-  assert.equal(commands.size, 24);
+test('les 25 commandes sont chargées', () => {
+  assert.equal(commands.size, 25);
 });
 
 test('chaque commande respecte les limites de Discord (nom ≤ 32, description ≤ 100)', () => {
@@ -45,6 +45,7 @@ test("droits d'accès : mêmes commandes admin / modération qu'avant le découp
     unban: PermissionFlagsBits.BanMembers,
     timeout: PermissionFlagsBits.ModerateMembers,
     untimeout: PermissionFlagsBits.ModerateMembers,
+    aéroport: PermissionFlagsBits.ManageGuild,
   });
 });
 
@@ -52,7 +53,7 @@ test('seules /jouer et /stop sont accessibles en DM, les autres sont limitées a
   const { guildCommands, globalCommands } = buildPayloads(commands);
 
   assert.deepEqual(globalCommands.map((c) => c.name).sort(), ['jouer', 'stop']);
-  assert.equal(guildCommands.length, 22);
+  assert.equal(guildCommands.length, 23);
   for (const command of globalCommands) {
     assert.deepEqual(command.contexts, [0, 1, 2]);
     assert.deepEqual(command.integration_types, [0, 1]);

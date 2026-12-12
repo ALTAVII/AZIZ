@@ -7,6 +7,7 @@ const {
   MessageFlags,
 } = require('discord.js');
 const { createLogger } = require('../../logger');
+const { migrateAirportChannel } = require('../../services/airportConfig');
 
 const log = createLogger('clear');
 
@@ -23,6 +24,8 @@ async function executeClear(interaction) {
   try {
     const newChannel = await oldChannel.clone({ reason: `Salon vidé par ${interaction.user.tag} via /clear` });
     await newChannel.setPosition(oldChannel.position);
+    // Mettre à jour la config /aéroport avant de supprimer l'ancien salon pour éviter une fausse alerte channelDelete
+    migrateAirportChannel(oldChannel.guildId, oldChannel.id, newChannel.id);
     await oldChannel.delete(`Salon vidé par ${interaction.user.tag} via /clear`);
 
     await newChannel.send({ content: `🧹 Salon vidé par **${interaction.user.tag}**.` });

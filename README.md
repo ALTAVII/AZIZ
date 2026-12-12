@@ -51,9 +51,32 @@ module.exports = {
 };
 ```
 
+## Configuration Discord requise
+
+Dans le [portail développeur Discord](https://discord.com/developers/applications) → ton application → **Bot** :
+
+- **Privileged Gateway Intents** :
+  - **Server Members Intent** (`GuildMembers`) — requis pour recevoir les arrivées et départs (`/aéroport`).
+  - **Message Content Intent** (`MessageContent`) — requis pour `/personnalisation`.
+- **Permissions du bot** sur le serveur (notamment pour `/aéroport`) :
+  - Voir les salons (`ViewChannel`)
+  - Envoyer des messages (`SendMessages`)
+  - Intégrer des liens (`EmbedLinks`)
+  - Joindre des fichiers (`AttachFiles`)
+
+## Système `/aéroport` (Arrivée / Départ)
+
+La commande `/aéroport` (réservée aux membres ayant la permission **Gérer le serveur**, ou administrateurs) ouvre un panneau interactif éphémère permettant de configurer indépendamment les messages d'**Arrivée** et de **Départ** :
+
+- choix du salon textuel, de la couleur (palette prédéfinie ou code hexadécimal `#RRGGBB`), des textes (titre, description, pied de page) et activation/désactivation ;
+- variables disponibles : `{user}`, `{server}`, `{memberCount}` (et `{joined}` uniquement pour le départ) ;
+- aperçu (embed + bannière PNG générée via `@napi-rs/canvas`) avant validation ;
+- migration transparente si le salon est vidé via `/clear`, et mise en attente + réassociation automatique si un salon configuré est supprimé puis recréé avec le même nom ;
+- police personnalisée optionnelle pour les bannières : `assets/banner-font.ttf` (ou `.otf`), sinon le premier `.ttf`/`.otf` dans `assets/`, sinon police système.
+
 ## Fichiers de données
 
-`roleReactions.json` et `logConfig.json` sont écrits de façon atomique. Si l'un d'eux est
+`roleReactions.json`, `logConfig.json` et `airportConfig.json` sont écrits de façon atomique. Si l'un d'eux est
 corrompu, il est conservé sous le nom `*.corrupt-<date>` et le bot repart avec les valeurs par défaut.
 
 ## Scripts de maintenance

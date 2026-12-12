@@ -23,5 +23,7 @@ module.exports = {
   // Fichiers de données (à la racine du projet)
   ROLE_REACTIONS_FILE: path.join(ROOT, 'roleReactions.json'),
   LOG_CONFIG_FILE: path.join(ROOT, 'logConfig.json'),
+  AIRPORT_CONFIG_FILE: path.join(ROOT, 'airportConfig.json'),
   CHANGELOG_FILE: path.join(ROOT, 'CHANGELOG.md'),
+  ASSETS_DIR: path.join(ROOT, 'assets'),
 };
