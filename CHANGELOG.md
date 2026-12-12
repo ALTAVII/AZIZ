@@ -2,6 +2,11 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.10.0 - 2026-12-12
+- Ajout du système `/aéroport` : messages d'arrivée et d'au revoir configurables par serveur (salon, couleur prédéfinie ou hexadécimale, titre/description/pied de page avec variables, aperçu avant validation).
+- Génération automatique de bannière PNG (`@napi-rs/canvas`) avec avatar circulaire, liseré coloré et support optionnel de police personnalisée dans `assets/`.
+- Suivi automatique des salons configurés lors de `/clear` et réassociation automatique en cas de suppression puis recréation d'un salon du même nom.
+
 ## 1.9.0 - 2026-11-11
 - Ajout du support des rôles-réactions sur les messages déjà existants (via `/rolereact-add`, `/rolereact-remove` et `/rolereact-setup` en fournissant un lien ou l'ID d'un message).
 
