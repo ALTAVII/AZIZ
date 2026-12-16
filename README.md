@@ -64,7 +64,7 @@ Node.js 20 ou plus récent.
 
 ```bash
 npm install
-cp .env.example .env   # puis renseigner les valeurs (jamais commité)
+cp .env.example .env   # puis renseigner les valeurs
 npm start              # production
 npm run dev            # redémarre automatiquement à chaque modification
 ```
