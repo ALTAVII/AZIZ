@@ -1,5 +1,5 @@
 // ============================================================
-// index.js — Bot Discord "Dictature de l'Élite Support"
+// index.js — Bot Discord "Aziz"
 // Point d'entrée : assemble les modules de src/ puis connecte le bot.
 //
 //   src/commands/   une commande par fichier (définition + exécution)
