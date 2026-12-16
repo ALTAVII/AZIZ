@@ -1,8 +1,66 @@
-# Aziz — Bot Discord « Dictature de l'Élite Support »
+# Aziz — Bot Discord
 
 Bot Discord (discord.js v14) avec un mini serveur HTTP de keep-alive.
 
+## Commandes
+
+25 commandes slash. `/help` les affiche aussi dans Discord.
+
+**Accès** : 👤 tout le monde · 🔒 admin (permission Administrateur, ou rôle `ADMIN_ROLE_ID` sur le serveur principal `GUILD_ID`) · une permission Discord précise (les admins l'ont aussi).
+
+### Modération
+
+| Commande     | Options                                              | Accès                              | Rôle                                                       |
+| ------------ | ---------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------- |
+| `/ban`       | `utilisateur`, `raison` (option.)                    | Bannir des membres                 | Bannit un utilisateur                                      |
+| `/unban`     | `id`, `raison` (option.)                             | Bannir des membres                 | Débannit un utilisateur à partir de son ID                 |
+| `/kick`      | `utilisateur`, `raison` (option.)                    | Expulser des membres               | Expulse un utilisateur                                     |
+| `/timeout`   | `utilisateur`, `duree` (minutes), `raison` (option.) | Exclure temporairement des membres | Exclut temporairement un utilisateur                       |
+| `/untimeout` | `utilisateur`                                        | Exclure temporairement des membres | Retire l'exclusion temporaire                              |
+| `/warn`      | `utilisateur`, `raison`                              | 🔒                                 | Envoie un avertissement en message privé                   |
+| `/clear`     | —                                                    | 🔒                                 | Vide le salon (clone puis suppression), après confirmation |
+
+### Rôles-réactions
+
+| Commande            | Options                                                | Accès | Rôle                                               |
+| ------------------- | ------------------------------------------------------ | ----- | -------------------------------------------------- |
+| `/rolereact-setup`  | `message`, `salon` (option.)                           | 🔒    | Configure le panneau de rôles                      |
+| `/rolereact-add`    | `emoji`, `role`, `message`, `salon`, `label` (option.) | 🔒    | Ajoute un rôle-réaction à un panneau ou un message |
+| `/rolereact-remove` | `emoji`, `message`, `salon` (option.)                  | 🔒    | Retire un rôle-réaction                            |
+
+### Utilitaires
+
+| Commande            | Options                                              | Accès            | Rôle                                             |
+| ------------------- | ---------------------------------------------------- | ---------------- | ------------------------------------------------ |
+| `/help`             | —                                                    | 👤               | Liste les commandes par catégorie                |
+| `/info`             | `utilisateur`                                        | 👤               | Affiche les informations d'un utilisateur        |
+| `/rappel`           | `temps` (minutes), `raison`                          | 👤               | Rappel dans le salon (perdu si le bot redémarre) |
+| `/ipl`              | —                                                    | 👤               | Explique ce qu'est un IPL dans GTA V / RAGE MP   |
+| `/envoyer`          | `salon`, `message`                                   | 🔒               | Envoie un message dans un salon                  |
+| `/embed`            | `titre`, `description`, `couleur`, `salon` (option.) | 🔒               | Crée et envoie un embed                          |
+| `/aéroport`         | —                                                    | Gérer le serveur | Configure les messages d'arrivée et de départ    |
+| `/personnalisation` | —                                                    | 🔒               | Change le nom, l'avatar ou la bannière du bot    |
+
+### Médias
+
+| Commande  | Options                        | Accès | Rôle                                                               |
+| --------- | ------------------------------ | ----- | ------------------------------------------------------------------ |
+| `/avatar` | `utilisateur`                  | 👤    | Affiche la photo de profil                                         |
+| `/gif`    | `fichier`, `qualité` (option.) | 👤    | Image ou vidéo en GIF (15 s de vidéo max, 10 Mo max, 15/30/50 fps) |
+| `/svg`    | `fichier`                      | 👤    | Convertit une image en SVG                                         |
+
+### Fun
+
+| Commande   | Options       | Accès | Rôle                                                                  |
+| ---------- | ------------- | ----- | --------------------------------------------------------------------- |
+| `/jouer`   | —             | 👤    | Affiche dans le statut du bot qu'on joue (Valorant ou LoL), DM inclus |
+| `/stop`    | —             | 👤    | Réinitialise le statut du bot, DM inclus                              |
+| `/musique` | `utilisateur` | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
+| `/son`     | `utilisateur` | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
+
 ## Démarrage
+
+Node.js 20 ou plus récent.
 
 ```bash
 npm install
@@ -24,7 +82,7 @@ src/
   lifecycle.js           arrêt propre (SIGINT/SIGTERM) et gestion des erreurs du processus
   client.js              création du client Discord
   commands/<catégorie>/  UNE commande par fichier
-  events/                événements Discord (ready, interactions, réactions)
+  events/                événements Discord (ready, interactions, réactions, arrivées / départs)
   services/              logique partagée (rôles-réactions, changelog, déploiement…)
   keepAlive.js           mini serveur HTTP de keep-alive
   utils/                 JSON atomique, permissions, fetch avec timeout
@@ -63,6 +121,7 @@ Dans le [portail développeur Discord](https://discord.com/developers/applicatio
   - Envoyer des messages (`SendMessages`)
   - Intégrer des liens (`EmbedLinks`)
   - Joindre des fichiers (`AttachFiles`)
+- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/musique`, `/son`).
 
 ## Système `/aéroport` (Arrivée / Départ)
 
