@@ -2,7 +2,7 @@
   "name": "@workspace/discord-bot",
   "version": "1.0.0",
   "private": true,
-  "description": "Dictature de l'Élite Support — Bot Discord système de tickets DM",
+  "description": "Aziz — Bot Discord",
   "main": "index.js",
   "type": "commonjs",
   "engines": {

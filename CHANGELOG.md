@@ -1,4 +1,4 @@
-# Changelog — Dictature de l'Élite
+# Changelog — Aziz
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
