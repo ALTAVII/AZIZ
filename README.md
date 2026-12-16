@@ -1,6 +1,6 @@
 # Aziz — Bot Discord
 
-Bot Discord (discord.js v14) avec un mini serveur HTTP de keep-alive.
+Bot Discord (discord.js v14).
 
 ## Commandes
 
