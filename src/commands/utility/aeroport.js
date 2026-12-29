@@ -241,8 +241,7 @@ module.exports = {
   access: { mod: PermissionFlagsBits.ManageGuild },
   data: new SlashCommandBuilder()
     .setName('aéroport')
-    .setDescription("Configure les messages d'arrivée et d'au revoir (embed + bannière)")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+    .setDescription("Configure les messages d'arrivée et d'au revoir (embed + bannière)"),
 
   async execute(interaction) {
     const userId = interaction.user.id;
