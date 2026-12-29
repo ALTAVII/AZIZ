@@ -128,7 +128,7 @@ Dans le [portail développeur Discord](https://discord.com/developers/applicatio
 La commande `/aéroport` (réservée aux membres ayant la permission **Gérer le serveur**, ou administrateurs) ouvre un panneau interactif éphémère permettant de configurer indépendamment les messages d'**Arrivée** et de **Départ** :
 
 - choix du salon textuel, de la couleur (palette prédéfinie ou code hexadécimal `#RRGGBB`), des textes (titre, description, pied de page) et activation/désactivation ;
-- variables disponibles : `{user}`, `{server}`, `{memberCount}` (et `{joined}` uniquement pour le départ) ;
+- variables disponibles : `{user}`, `{server}`, `{memberCount}` (et `{joined}` uniquement pour le départ) ; `{user}` mentionne le membre dans la description d'arrivée et affiche son pseudo partout ailleurs ;
 - aperçu (embed + bannière PNG générée via `@napi-rs/canvas`) avant validation ;
 - migration transparente si le salon est vidé via `/clear`, et mise en attente + réassociation automatique si un salon configuré est supprimé puis recréé avec le même nom ;
 - police personnalisée optionnelle pour les bannières : `assets/banner-font.ttf` (ou `.otf`), sinon le premier `.ttf`/`.otf` dans `assets/`, sinon police système.

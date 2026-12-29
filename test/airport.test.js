@@ -20,7 +20,7 @@ const {
   resolvePendingOnChannelCreate,
   _setStore,
 } = require('../src/services/airportConfig');
-const { generateAirportBanner } = require('../src/services/airportBanner');
+const { generateAirportBanner, toDrawableText } = require('../src/services/airportBanner');
 const { handleMemberEvent, handleChannelDelete, handleChannelCreate } = require('../src/services/airport');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'airport-test-'));
@@ -201,7 +201,15 @@ test('generateAirportBanner génère un PNG valide sans police personnalisée et
   assert.deepEqual([...buffer.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
 });
 
-test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envoie sans mention sinon', async () => {
+test('toDrawableText convertit les lettres stylisées et retire les emojis', () => {
+  assert.equal(toDrawableText('𝑪𝒂𝒏𝚤𝒎'), 'Canım');
+  assert.equal(toDrawableText('🎮 𝕄𝕒𝕝𝕚𝕒 🐈‍⬛ ❤️'), 'Malia');
+  assert.equal(toDrawableText("Dictature de l'Élite 2"), "Dictature de l'Élite 2");
+  assert.equal(toDrawableText('🔥'), '');
+  assert.equal(toDrawableText(null), '');
+});
+
+test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envoie sans ping sinon', async () => {
   const sentPayloads = [];
   const fakeGuild = {
     id: GUILD_ID,
@@ -223,6 +231,7 @@ test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envo
     },
   };
   const fakeMember = {
+    id: '123456789012345678',
     guild: fakeGuild,
     displayName: 'Alice',
     joinedTimestamp: null,
@@ -248,12 +257,20 @@ test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envo
   updateAirportConfig((c) => {
     c.arrivee.channelId = 'chan_ok';
     c.arrivee.actif = true;
+    c.arrivee.titre = 'Salut {user}';
+    c.depart.channelId = 'chan_ok';
+    c.depart.actif = true;
   }, GUILD_ID);
   await handleMemberEvent(fakeMember, 'arrivee');
   assert.equal(sentPayloads.length, 1);
   assert.deepEqual(sentPayloads[0].allowedMentions, { parse: [] });
-  assert.equal(sentPayloads[0].embeds[0].data.description, 'Bienvenue Alice sur Test Server ! 👋');
+  assert.equal(sentPayloads[0].embeds[0].data.description, 'Bienvenue <@123456789012345678> sur Test Server ! 👋');
+  assert.equal(sentPayloads[0].embeds[0].data.title, 'Salut Alice');
   assert.equal(sentPayloads[0].files.length, 1);
+
+  // Départ -> pseudo, pas de mention
+  await handleMemberEvent(fakeMember, 'depart');
+  assert.equal(sentPayloads[1].embeds[0].data.description, 'À bientôt Alice ! 👋');
 });
 
 test('handleChannelDelete envoie un MP (ou log sans planter si MP fermé) et handleChannelCreate confirme', async () => {

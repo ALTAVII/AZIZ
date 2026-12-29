@@ -227,13 +227,19 @@ function truncate(text, max) {
 
 /**
  * Construit l'embed d'arrivée ou de départ en appliquant les variables et les limites Discord.
+ * Si `context.userMention` est fourni, `{user}` devient une mention dans la description
+ * (Discord n'affiche pas les mentions dans le titre ni le pied de page).
  * @param {{ block: object, type: 'arrivee' | 'depart', context: object, bannerAttachmentName?: string | null }} params
  * @returns {EmbedBuilder}
  */
 function buildAirportEmbed({ block, type, context, bannerAttachmentName = null }) {
   const colorInt = hexToInt(block.couleur) ?? hexToInt(DEFAULT_BLOCKS[type].couleur);
   const title = truncate(replaceVariables(block.titre, context, type), DISCORD_LIMITS.title);
-  const description = truncate(replaceVariables(block.description, context, type), DISCORD_LIMITS.description);
+  const descriptionContext = { ...context, user: context.userMention ?? context.user };
+  const description = truncate(
+    replaceVariables(block.description, descriptionContext, type),
+    DISCORD_LIMITS.description,
+  );
   const footer = truncate(replaceVariables(block.piedDePage, context, type), DISCORD_LIMITS.footer);
 
   const embed = new EmbedBuilder().setColor(colorInt);

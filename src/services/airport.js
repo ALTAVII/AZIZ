@@ -26,13 +26,14 @@ const TYPE_LABELS = {
  * @param {{
  *   block: object,
  *   type: 'arrivee' | 'depart',
+ *   userId?: string | null,
  *   userDisplayName: string,
  *   avatarUrl: string | null,
  *   guild: import('discord.js').Guild,
  *   joinedTimestamp: number | null | undefined,
  * }} params
  */
-async function buildAirportMessagePayload({ block, type, userDisplayName, avatarUrl, guild, joinedTimestamp }) {
+async function buildAirportMessagePayload({ block, type, userId, userDisplayName, avatarUrl, guild, joinedTimestamp }) {
   const bannerTitle = type === 'arrivee' ? 'Bienvenue' : 'À bientôt';
   const attachmentName = `airport-${type}.png`;
 
@@ -52,6 +53,8 @@ async function buildAirportMessagePayload({ block, type, userDisplayName, avatar
     type,
     context: {
       user: userDisplayName,
+      // Au départ on garde le pseudo : la mention d'un membre parti peut s'afficher en ID brut.
+      userMention: type === 'arrivee' && userId ? `<@${userId}>` : null,
       server: guild.name,
       memberCount: guild.memberCount,
       joined: formatJoinedDuration(joinedTimestamp),
@@ -95,6 +98,7 @@ async function handleMemberEvent(member, type) {
     const payload = await buildAirportMessagePayload({
       block,
       type,
+      userId: member.id,
       userDisplayName,
       avatarUrl,
       guild,

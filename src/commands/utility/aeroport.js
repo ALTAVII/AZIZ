@@ -384,6 +384,7 @@ module.exports = {
           const payload = await buildAirportMessagePayload({
             block: draft[selectedType],
             type: selectedType,
+            userId: i.user.id,
             userDisplayName: i.member?.displayName || i.user.globalName || i.user.username,
             avatarUrl: i.user.displayAvatarURL({ extension: 'png', size: 256 }),
             guild: i.guild,

@@ -59,6 +59,21 @@ function resolveBannerFont() {
   return resolvedFontFamily;
 }
 
+/**
+ * Rend un nom dessinable avec une police classique : les lettres Unicode stylisées
+ * (« 𝑪𝒂𝒏𝚤𝒎 ») redeviennent des lettres normales (« Canım ») et les emojis sont retirés,
+ * sinon ils s'affichent en carrés sur les machines sans police adaptée.
+ * @param {string | null | undefined} text
+ * @returns {string}
+ */
+function toDrawableText(text) {
+  return (text || '')
+    .normalize('NFKC')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]\u200D?|\uFE0F/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Ajuste la taille de police pour que `text` tienne dans `maxWidth` (tronque en dernier recours). */
 function fitText(ctx, text, { weight = 'bold', startSize = 40, minSize = 20, maxWidth, fontFamily }) {
   let size = startSize;
@@ -153,7 +168,7 @@ async function generateAirportBanner(title, avatarUrl, serverName, { ringColor =
   ctx.font = `28px ${fontFamily}`;
   ctx.fillText('sur le serveur Discord', textX, 152);
 
-  const serverFit = fitText(ctx, serverName || 'Serveur Discord', {
+  const serverFit = fitText(ctx, toDrawableText(serverName) || 'Serveur Discord', {
     weight: 'bold',
     startSize: 40,
     minSize: 20,
@@ -171,4 +186,5 @@ module.exports = {
   BANNER_HEIGHT,
   generateAirportBanner,
   resolveBannerFont,
+  toDrawableText,
 };
