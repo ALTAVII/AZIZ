@@ -5,7 +5,7 @@
 // Événements émis :
 //   'audio' (Buffer PCM 24 kHz mono), 'interrupted', 'turnComplete',
 //   'toolCall' ({ id, name, args }, à qui répondre avec sendToolResponse),
-//   'closed' (connexion perdue définitivement)
+//   'reconnected' (connexion rétablie), 'closed' (connexion perdue définitivement)
 // ============================================================
 
 const { EventEmitter } = require('events');
@@ -156,6 +156,7 @@ class GeminiLive extends EventEmitter {
         await this.connect();
         log.info('Session Gemini rétablie');
         this.reconnecting = false;
+        this.emit('reconnected');
         return;
       } catch (err) {
         log.warn(`Reconnexion à Gemini échouée : ${err.message}`);
@@ -199,6 +200,11 @@ class GeminiLive extends EventEmitter {
 
   sendText(text) {
     this.#sendInput({ text });
+  }
+
+  /** Ajoute une information au contexte sans demander de réponse. */
+  sendContext(text) {
+    this.#send({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: false } });
   }
 
   close() {

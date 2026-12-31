@@ -161,7 +161,7 @@ test('les frères du bot sont nommés dans ses consignes, et un absent du serveu
     members: {
       fetch: async (id) => {
         if (id !== known) throw new Error('Unknown Member');
-        return { displayName: '𝓚𝓪𝓻𝓲𝓶', voice: { channelId: 'salon' } };
+        return { id, displayName: '𝓚𝓪𝓻𝓲𝓶', voice: { channelId: 'salon' } };
       },
     },
   };
@@ -169,4 +169,29 @@ test('les frères du bot sont nommés dans ses consignes, et un absent du serveu
   assert.deepEqual(brothers, [{ name: 'Karim', present: true }]);
   assert.match(buildInstructions('Aziz', brothers), /frérots.*« Karim » \(déjà dans le salon\)/);
   assert.doesNotMatch(buildInstructions('Aziz', []), /frérots/);
+});
+
+test('VoiceMixer indique qui parle dans la dernière trame', () => {
+  const mixer = new VoiceMixer();
+  mixer.push('a', pcm(100, 3));
+  mixer.nextFrame();
+  assert.deepEqual(mixer.speakers, ['a']);
+  mixer.push('b', pcm(100, 3));
+  mixer.nextFrame();
+  assert.deepEqual(mixer.speakers, ['a', 'b']);
+});
+
+test('GeminiLive ajoute du contexte sans demander de réponse', async (t) => {
+  let gotContext;
+  const context = new Promise((resolve) => (gotContext = resolve));
+  const client = await fakeGemini(t, (socket, message) => {
+    if (message.setup) send(socket, { setupComplete: {} });
+    if (message.clientContent) gotContext(message.clientContent);
+  });
+  await client.connect();
+  client.sendContext('Karim parle');
+  assert.deepEqual(await context, {
+    turns: [{ role: 'user', parts: [{ text: 'Karim parle' }] }],
+    turnComplete: false,
+  });
 });

@@ -21,6 +21,8 @@ class VoiceMixer {
   constructor() {
     /** @type {Map<string, { data: Buffer, playing: boolean, waited: number }>} */
     this.voices = new Map();
+    /** @type {string[]} ID des personnes entendues dans la dernière trame */
+    this.speakers = [];
   }
 
   /**
@@ -44,7 +46,7 @@ class VoiceMixer {
    */
   nextFrame() {
     const sum = new Int32Array(FRAME_BYTES / 2);
-    let hasVoice = false;
+    this.speakers = [];
 
     for (const [userId, voice] of this.voices) {
       if (!voice.playing) {
@@ -56,12 +58,12 @@ class VoiceMixer {
       const chunk = voice.data.subarray(0, FRAME_BYTES);
       voice.data = voice.data.subarray(chunk.length);
       for (let i = 0; i + 1 < chunk.length; i += 2) sum[i / 2] += chunk.readInt16LE(i);
-      hasVoice = true;
+      this.speakers.push(userId);
 
       if (voice.data.length === 0) this.voices.delete(userId);
     }
 
-    if (!hasVoice) return null;
+    if (this.speakers.length === 0) return null;
 
     const frame = Buffer.alloc(FRAME_BYTES);
     sum.forEach((sample, i) => frame.writeInt16LE(Math.max(-32768, Math.min(32767, sample)), i * 2));
