@@ -3,7 +3,7 @@
 //
 // Un fichier par discussion : rapports/<serveur>/<AAAA-MM-JJ>_<HHhMMmSS>.txt
 // On ne garde que ce qui concerne le bot (phrases où on l'appelle, et ses réponses),
-// en texte seulement, pendant KEEP_DAYS jours.
+// en texte seulement, pendant KEEP_DAYS jours. Les mêmes lignes s'affichent dans la console.
 // ============================================================
 
 const fs = require('fs');
@@ -134,6 +134,8 @@ class ConversationReport {
   }
 
   #write(lines) {
+    // Aussi dans la console, pour suivre la discussion en direct
+    for (const line of lines) log.info(line);
     const now = new Date();
     try {
       fs.mkdirSync(this.dir, { recursive: true });

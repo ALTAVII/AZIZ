@@ -276,9 +276,12 @@ class VoiceChatSession {
     this.ears.on('interim', (text) => listen(text, false));
     this.ears.on('heard', (text) => listen(text, true));
     this.ears.on('closed', () => log.warn('Deuxième oreille perdue'));
-    this.ears.connect().catch((err) => {
-      if (!this.stopped) log.warn(`Deuxième oreille indisponible : ${err.message}`);
-    });
+    this.ears.connect().then(
+      () => log.info('Deuxième oreille prête'),
+      (err) => {
+        if (!this.stopped) log.warn(`Deuxième oreille indisponible : ${err.message}`);
+      },
+    );
   }
 
   /** Transmet à Gemini ce qui a été dit pendant que le bot parlait. */
