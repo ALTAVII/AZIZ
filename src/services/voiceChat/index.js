@@ -1,0 +1,247 @@
+// ============================================================
+// voiceChat — Discussion vocale avec le bot (« @Aziz viens »)
+//
+//   voix des membres → Opus → PCM 16 kHz → mixage → Gemini Live
+//   Gemini Live → PCM 24 kHz → 48 kHz stéréo → salon vocal
+//
+// Une seule discussion par serveur. Rien n'est enregistré par le bot.
+// ============================================================
+
+const OpusScript = require('opusscript');
+const { VoiceConnectionStatus, entersState, joinVoiceChannel } = require('@discordjs/voice');
+const { GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE } = require('../../config');
+const { createLogger } = require('../../logger');
+const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
+const { GeminiLive } = require('./geminiLive');
+const { Speaker } = require('./speaker');
+
+const log = createLogger('vocal');
+
+const JOIN_TIMEOUT_MS = 20_000;
+const RECONNECT_TIMEOUT_MS = 5_000;
+// Silence envoyé après la dernière voix, pour que Gemini détecte la fin de la phrase
+const TRAILING_SILENCE_MS = 1_000;
+// Gemini coupe après 120 s sans rien recevoir
+const KEEPALIVE_MS = 60_000;
+const IDLE_LEAVE_MS = 5 * 60_000;
+
+const SILENCE = Buffer.alloc(FRAME_BYTES);
+
+/** @type {Map<string, VoiceChatSession>} Discussions en cours, par serveur */
+const sessions = new Map();
+
+function buildInstructions(botName) {
+  const today = new Date().toLocaleDateString('fr-FR', { dateStyle: 'full', timeZone: 'Europe/Paris' });
+  return [
+    `Tu es ${botName}, un pote qui discute dans un salon vocal Discord. Nous sommes le ${today}.`,
+    'Parle toujours en français, sauf si on te demande une autre langue. Tutoie tout le monde.',
+    'Sois naturel, chaleureux et drôle. Réponds en une à trois phrases, sauf si on te demande de développer.',
+    "Tu es à l'oral : pas de listes, pas de mise en forme, pas d'emojis.",
+    'Plusieurs personnes peuvent parler dans le salon et tu ne sais pas qui parle : ne devine pas les prénoms.',
+    "Réponds quand on s'adresse à toi ou qu'on poursuit l'échange avec toi. Quand les gens parlent entre eux, reste silencieux.",
+    "Si tu ne connais pas la réponse, dis-le simplement au lieu d'inventer.",
+  ].join('\n');
+}
+
+class VoiceChatSession {
+  /**
+   * @param {import('discord.js').VoiceChannel} channel
+   * @param {(reason: 'idle' | 'gemini') => void} onAutoStop Prévenu quand le bot part de lui-même
+   */
+  constructor(channel, onAutoStop) {
+    this.guild = channel.guild;
+    this.channelId = channel.id;
+    this.onAutoStop = onAutoStop;
+    this.stopped = false;
+    this.mixer = new VoiceMixer();
+    /** @type {Map<string, OpusScript>} */
+    this.decoders = new Map();
+    this.speaker = new Speaker((err) => log.error('Erreur de lecture audio :', err));
+    this.gemini = new GeminiLive({
+      apiKey: GEMINI_API_KEY,
+      model: GEMINI_LIVE_MODEL,
+      voice: GEMINI_VOICE,
+      instructions: buildInstructions(this.guild.client.user.username),
+    });
+  }
+
+  async start() {
+    this.connection = joinVoiceChannel({
+      channelId: this.channelId,
+      guildId: this.guild.id,
+      adapterCreator: this.guild.voiceAdapterCreator,
+      selfDeaf: false, // sinon Discord n'envoie pas la voix des membres
+      selfMute: false,
+    });
+    this.connection.on('error', (err) => log.error('Erreur de connexion vocale :', err));
+    this.connection.on(VoiceConnectionStatus.Disconnected, () => this.#handleDisconnect());
+
+    await Promise.all([
+      entersState(this.connection, VoiceConnectionStatus.Ready, JOIN_TIMEOUT_MS),
+      this.gemini.connect(),
+    ]);
+    if (this.stopped) throw new Error('Discussion arrêtée pendant la connexion');
+
+    this.connection.subscribe(this.speaker.player);
+    this.gemini.on('audio', (pcm) => this.speaker.write(pcm));
+    this.gemini.on('turnComplete', () => this.speaker.endTurn());
+    this.gemini.on('interrupted', () => this.speaker.stop());
+    this.gemini.on('closed', () => this.#autoStop('gemini'));
+
+    this.connection.receiver.speaking.on('start', (userId) => this.#listenTo(userId));
+    this.#startSending();
+    this.gemini.sendText('Tu viens de rejoindre le salon vocal. Salue tout le monde en une phrase courte.');
+  }
+
+  #listenTo(userId) {
+    const { receiver } = this.connection;
+    if (this.stopped || receiver.subscriptions.has(userId)) return;
+    if (this.guild.members.cache.get(userId)?.user.bot) return;
+
+    const stream = receiver.subscribe(userId);
+    stream.on('data', (packet) => this.#receive(userId, packet));
+    // Un paquet indéchiffrable (changement de clé quand quelqu'un arrive) ferme le flux : on se réabonne
+    stream.on('error', (err) => log.debug(`Flux vocal interrompu : ${err.message}`));
+    stream.once('close', () => {
+      if (receiver.speaking.users.has(userId)) this.#listenTo(userId);
+    });
+  }
+
+  #receive(userId, packet) {
+    if (this.stopped) return;
+    let decoder = this.decoders.get(userId);
+    if (!decoder) {
+      // Opus sait décoder directement en 16 kHz mono, le format attendu par Gemini
+      decoder = new OpusScript(16_000, 1, OpusScript.Application.VOIP);
+      this.decoders.set(userId, decoder);
+    }
+    try {
+      this.mixer.push(userId, decoder.decode(packet));
+    } catch (err) {
+      log.debug(`Paquet audio illisible : ${err.message}`);
+    }
+  }
+
+  #startSending() {
+    const startedAt = Date.now();
+    let framesDone = 0;
+    let silentMs = Infinity; // Infinity : rien à terminer tant que personne n'a parlé
+    let lastSentAt = startedAt;
+    this.lastActivityAt = startedAt;
+
+    this.timer = setInterval(() => {
+      const now = Date.now();
+      // Calé sur l'horloge : setInterval prend du retard, pas la voix
+      const framesDue = Math.floor((now - startedAt) / FRAME_MS);
+      // Après un gros blocage du processus, inutile de rattraper plus d'une seconde
+      framesDone = Math.max(framesDone, framesDue - 1000 / FRAME_MS);
+
+      for (; framesDone < framesDue; framesDone++) {
+        const frame = this.mixer.nextFrame();
+        if (frame) {
+          silentMs = 0;
+          this.lastActivityAt = now;
+        } else if (silentMs >= TRAILING_SILENCE_MS) {
+          continue;
+        } else {
+          silentMs += FRAME_MS;
+        }
+
+        this.gemini.sendAudio(frame ?? SILENCE);
+        lastSentAt = now;
+        if (silentMs >= TRAILING_SILENCE_MS) this.gemini.endAudio();
+      }
+
+      if (this.speaker.isSpeaking) this.lastActivityAt = now;
+      if (now - lastSentAt >= KEEPALIVE_MS) {
+        this.gemini.sendAudio(SILENCE);
+        this.gemini.endAudio();
+        lastSentAt = now;
+      }
+      if (now - this.lastActivityAt >= IDLE_LEAVE_MS) this.#autoStop('idle');
+    }, FRAME_MS);
+  }
+
+  async #handleDisconnect() {
+    if (this.stopped) return;
+    try {
+      // Déplacé de salon ou coupure brève : la connexion repart d'elle-même
+      await Promise.race([
+        entersState(this.connection, VoiceConnectionStatus.Signalling, RECONNECT_TIMEOUT_MS),
+        entersState(this.connection, VoiceConnectionStatus.Connecting, RECONNECT_TIMEOUT_MS),
+      ]);
+    } catch {
+      this.stop();
+    }
+  }
+
+  forget(userId) {
+    this.mixer.remove(userId);
+    this.decoders.get(userId)?.delete();
+    this.decoders.delete(userId);
+  }
+
+  #autoStop(reason) {
+    if (this.stopped) return;
+    this.stop();
+    this.onAutoStop(reason);
+  }
+
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    if (sessions.get(this.guild.id) === this) sessions.delete(this.guild.id);
+
+    clearInterval(this.timer);
+    this.gemini.close();
+    this.speaker.stop();
+    if (this.connection && this.connection.state.status !== VoiceConnectionStatus.Destroyed) this.connection.destroy();
+    for (const userId of [...this.decoders.keys()]) this.forget(userId);
+    log.info(`Discussion terminée sur ${this.guild.name}`);
+  }
+}
+
+const isConfigured = () => Boolean(GEMINI_API_KEY);
+
+/** @param {string} guildId */
+const getSession = (guildId) => sessions.get(guildId);
+
+/**
+ * Rejoint le salon et lance la discussion. Rejette (et quitte le salon) en cas d'échec.
+ * @param {import('discord.js').VoiceChannel} channel
+ * @param {(reason: 'idle' | 'gemini') => void} onAutoStop
+ */
+async function startSession(channel, onAutoStop) {
+  const session = new VoiceChatSession(channel, onAutoStop);
+  // Enregistrée avant la connexion : deux « viens » simultanés ne créent pas deux discussions
+  sessions.set(channel.guild.id, session);
+  try {
+    await session.start();
+    log.info(`Discussion lancée dans ${channel.name} (${channel.guild.name})`);
+  } catch (err) {
+    session.stop();
+    throw err;
+  }
+}
+
+/** Suit les déplacements : le bot part quand il se retrouve seul ou qu'on le déconnecte. */
+function handleVoiceState(oldState, newState) {
+  const session = sessions.get(newState.guild.id);
+  if (!session || oldState.channelId === newState.channelId) return;
+
+  if (newState.id === newState.client.user.id) {
+    if (!newState.channelId) return session.stop();
+    session.channelId = newState.channelId;
+  } else if (oldState.channelId === session.channelId) {
+    session.forget(newState.id);
+  }
+
+  const members = newState.guild.channels.cache.get(session.channelId)?.members;
+  if (members && !members.some((member) => !member.user.bot)) session.stop();
+}
+
+function stopAll() {
+  for (const session of [...sessions.values()]) session.stop();
+}
+
+module.exports = { isConfigured, getSession, startSession, handleVoiceState, stopAll };

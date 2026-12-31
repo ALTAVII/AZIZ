@@ -17,6 +17,11 @@ module.exports = {
   GUILD_ID: process.env.GUILD_ID,
   PORT: process.env.PORT || 3000,
 
+  // Discussion vocale (« @Aziz viens ») : clé à créer sur https://aistudio.google.com/apikey
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  GEMINI_LIVE_MODEL: process.env.GEMINI_LIVE_MODEL || 'gemini-live-1',
+  GEMINI_VOICE: process.env.GEMINI_VOICE || 'Puck',
+
   // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',
 

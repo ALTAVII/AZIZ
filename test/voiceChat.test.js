@@ -1,0 +1,155 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { WebSocketServer } = require('ws');
+const { VoiceMixer, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
+const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
+const { parseVoiceRequest } = require('../src/events/voiceChat');
+
+const BOT = '111';
+const ROLE = '222';
+const parse = (content) => parseVoiceRequest(content, [BOT, ROLE]);
+
+/** Trames remplies d'une valeur constante */
+function pcm(value, frames) {
+  const buffer = Buffer.alloc(FRAME_BYTES * frames);
+  for (let i = 0; i < buffer.length; i += 2) buffer.writeInt16LE(value, i);
+  return buffer;
+}
+
+test('parseVoiceRequest reconnaît le ping suivi du mot-clé', () => {
+  assert.equal(parse('<@111> viens'), 'join');
+  assert.equal(parse('<@!111> VIENS !'), 'join');
+  assert.equal(parse('<@&222> viens stp'), 'join');
+  assert.equal(parse('viens <@111>'), 'join');
+  assert.equal(parse('<@111> pars'), 'leave');
+});
+
+test('parseVoiceRequest ignore le reste', () => {
+  assert.equal(parse('viens'), null);
+  assert.equal(parse('<@999> viens'), null);
+  assert.equal(parse("<@111> d'où tu viens ?"), null);
+  assert.equal(parse('<@111>'), null);
+  assert.equal(parse('<@111> constructor'), null);
+});
+
+test('VoiceMixer additionne les voix, sature sans déborder et se vide', () => {
+  const mixer = new VoiceMixer();
+  assert.equal(mixer.nextFrame(), null);
+
+  mixer.push('a', pcm(1000, 2));
+  mixer.push('b', pcm(-300, 2));
+  assert.equal(mixer.nextFrame().readInt16LE(0), 700);
+  mixer.nextFrame();
+  assert.equal(mixer.nextFrame(), null);
+
+  mixer.push('a', pcm(30000, 2));
+  mixer.push('b', pcm(30000, 2));
+  assert.equal(mixer.nextFrame().readInt16LE(0), 32767);
+});
+
+test('VoiceMixer finit par jouer un son plus court que la mise en tampon', () => {
+  const mixer = new VoiceMixer();
+  mixer.push('a', pcm(500, 1).subarray(0, 640));
+  const frames = [mixer.nextFrame(), mixer.nextFrame(), mixer.nextFrame()];
+  const frame = frames.find(Boolean);
+  assert.equal(frame.length, FRAME_BYTES);
+  assert.equal(frame.readInt16LE(0), 500);
+  assert.equal(frame.readInt16LE(640), 0);
+});
+
+test('OutputResampler passe de 24 kHz mono à 48 kHz stéréo sans saut entre deux morceaux', () => {
+  const resampler = new OutputResampler();
+  const first = resampler.convert(Buffer.from(new Int16Array([100, 200]).buffer));
+  assert.equal(first.length, 16);
+  assert.deepEqual(
+    [0, 4, 8, 12].map((offset) => first.readInt16LE(offset)),
+    [50, 100, 150, 200],
+  );
+  const second = resampler.convert(Buffer.from(new Int16Array([400]).buffer));
+  assert.equal(second.readInt16LE(0), 300);
+  assert.equal(second.readInt16LE(2), 300);
+});
+
+/** Faux serveur Gemini : `onMessage(socket, message, numéroDeConnexion)` */
+async function fakeGemini(t, onMessage) {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(server, 'listening');
+  let connections = 0;
+  server.on('connection', (socket) => {
+    const number = ++connections;
+    socket.on('message', (data) => onMessage(socket, JSON.parse(data), number));
+  });
+  const client = new GeminiLive({
+    apiKey: 'cle-de-test',
+    model: 'modele',
+    voice: 'Voix',
+    instructions: 'Sois sympa',
+    endpoint: `ws://127.0.0.1:${server.address().port}`,
+    retryDelayMs: 1,
+  });
+  t.after(() => {
+    client.close();
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+  });
+  return client;
+}
+
+// Gemini envoie ses messages JSON dans des trames binaires
+const send = (socket, message) => socket.send(Buffer.from(JSON.stringify(message)));
+
+test('GeminiLive configure la session, envoie la voix et reçoit la réponse', async (t) => {
+  const received = [];
+  const client = await fakeGemini(t, (socket, message) => {
+    received.push(message);
+    if (message.setup) send(socket, { setupComplete: {} });
+    if (message.realtimeInput?.audio) {
+      const data = Buffer.from([1, 2, 3, 4]).toString('base64');
+      send(socket, { serverContent: { modelTurn: { parts: [{ inlineData: { data } }] } } });
+      send(socket, { serverContent: { turnComplete: true } });
+    }
+  });
+
+  await client.connect();
+  const audio = once(client, 'audio');
+  const turnComplete = once(client, 'turnComplete');
+  client.sendAudio(Buffer.from([5, 6]));
+
+  assert.deepEqual([...(await audio)[0]], [1, 2, 3, 4]);
+  await turnComplete;
+  assert.equal(received[0].setup.model, 'models/modele');
+  assert.equal(received[0].setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Voix');
+  assert.deepEqual(received[1].realtimeInput.audio, { data: 'BQY=', mimeType: 'audio/pcm;rate=16000' });
+});
+
+test('GeminiLive reprend la même conversation quand Google annonce une coupure', async (t) => {
+  let resumed;
+  const reconnected = new Promise((resolve) => (resumed = resolve));
+  const client = await fakeGemini(t, (socket, message, number) => {
+    if (!message.setup) return;
+    send(socket, { setupComplete: {} });
+    if (number === 1) {
+      send(socket, { sessionResumptionUpdate: { resumable: true, newHandle: 'jeton' } });
+      setTimeout(() => send(socket, { goAway: { timeLeft: '5s' } }), 50);
+    } else {
+      resumed(message.setup.sessionResumption);
+    }
+  });
+
+  await client.connect();
+  assert.deepEqual(await reconnected, { handle: 'jeton' });
+});
+
+test('GeminiLive rejette si Gemini refuse la session, et abandonne après plusieurs coupures', async (t) => {
+  const refused = await fakeGemini(t, (socket) => socket.close(1007, 'API key not valid'));
+  await assert.rejects(refused.connect(), /1007.*API key not valid/);
+
+  const unstable = await fakeGemini(t, (socket, message, number) => {
+    if (number > 1) return socket.close(1011, 'panne');
+    send(socket, { setupComplete: {} });
+    setTimeout(() => socket.close(1011, 'panne'), 50);
+  });
+  await unstable.connect();
+  await once(unstable, 'closed');
+});

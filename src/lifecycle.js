@@ -8,6 +8,7 @@
 // ============================================================
 
 const playing = require('./services/playing');
+const voiceChat = require('./services/voiceChat');
 const { stopServer } = require('./keepAlive');
 const { createLogger } = require('./logger');
 
@@ -34,6 +35,7 @@ function installProcessHandlers(resources) {
     }, FORCE_EXIT_AFTER_MS).unref();
 
     playing.clear();
+    voiceChat.stopAll();
 
     const results = await Promise.allSettled([stopServer(resources.server), resources.client.destroy()]);
     for (const result of results) {

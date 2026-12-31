@@ -3,7 +3,7 @@
 //
 // MessageContent et GuildMembers sont des intents PRIVILÉGIÉS (à activer dans
 // discord.com/developers → ton app → Bot → Privileged Gateway Intents) :
-// - MessageContent sert à lire la réponse de l'admin dans /personnalisation ;
+// - MessageContent sert à lire la réponse de l'admin dans /personnalisation et « @Aziz viens » ;
 // - GuildMembers sert à recevoir les arrivées et départs (/aéroport).
 // ============================================================
 
@@ -15,7 +15,7 @@ function createClient() {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers, // Intent privilégié (arrivées / départs)
       GatewayIntentBits.GuildMessages,
-      GatewayIntentBits.GuildVoiceStates, // Requis pour mute/unmute vocal
+      GatewayIntentBits.GuildVoiceStates, // Requis pour mute/unmute vocal et la discussion vocale
       GatewayIntentBits.GuildMessageReactions, // Requis pour les rôles-réactions
       GatewayIntentBits.DirectMessages,
       GatewayIntentBits.MessageContent, // Intent privilégié

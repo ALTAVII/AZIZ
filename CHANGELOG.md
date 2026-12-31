@@ -2,6 +2,10 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.11.0 - 2026-12-31
+- Discussion vocale : écris `@Aziz viens` depuis un salon vocal, il te rejoint et tu peux lui parler et lui poser des questions. `@Aziz pars` pour le faire partir.
+- Tant qu'il est là, les voix du salon sont envoyées à Google Gemini pour qu'il puisse répondre.
+
 ## 1.10.0 - 2026-12-12
 - Ajout du système `/aéroport` : messages d'arrivée et d'au revoir configurables par serveur (salon, couleur prédéfinie ou hexadécimale, titre/description/pied de page avec variables, aperçu avant validation).
 - Génération automatique de bannière PNG (`@napi-rs/canvas`) avec avatar circulaire, liseré coloré et support optionnel de police personnalisée dans `assets/`.

@@ -60,7 +60,7 @@ Bot Discord (discord.js v14).
 
 ## Démarrage
 
-Node.js 20 ou plus récent.
+Node.js 22.12 ou plus récent.
 
 ```bash
 npm install
@@ -115,13 +115,20 @@ Dans le [portail développeur Discord](https://discord.com/developers/applicatio
 
 - **Privileged Gateway Intents** :
   - **Server Members Intent** (`GuildMembers`) — requis pour recevoir les arrivées et départs (`/aéroport`).
-  - **Message Content Intent** (`MessageContent`) — requis pour `/personnalisation`.
+  - **Message Content Intent** (`MessageContent`) — requis pour `/personnalisation` et la discussion vocale.
 - **Permissions du bot** sur le serveur (notamment pour `/aéroport`) :
   - Voir les salons (`ViewChannel`)
   - Envoyer des messages (`SendMessages`)
   - Intégrer des liens (`EmbedLinks`)
   - Joindre des fichiers (`AttachFiles`)
-- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/musique`, `/son`).
+- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/musique`, `/son`) ; Se connecter et Parler (discussion vocale).
+
+## Discussion vocale (`@Aziz viens`)
+
+Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui parle normalement, à plusieurs si on veut. On peut lui couper la parole. `@Aziz pars` le fait partir ; il part aussi tout seul quand le salon est vide ou après 5 minutes sans échange. Une seule discussion à la fois par serveur.
+
+- **Configuration** : créer une clé sur [Google AI Studio](https://aistudio.google.com/apikey) et la mettre dans `.env` (`GEMINI_API_KEY`). `GEMINI_VOICE` change la voix.
+- **Vie privée** : tant que le bot est là, les voix du salon sont envoyées à Google Gemini (le bot l'annonce en arrivant). Avec l'offre gratuite, Google peut s'en servir pour améliorer ses produits. Le bot n'enregistre rien.
 
 ## Système `/aéroport` (Arrivée / Départ)
 

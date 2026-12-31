@@ -1,0 +1,98 @@
+// ============================================================
+// audio.js — Conversions et mixage PCM pour la discussion vocale
+//
+//   Entrée de Gemini : PCM 16 bits, 16 kHz, mono
+//   Sortie de Gemini : PCM 16 bits, 24 kHz, mono
+//   Discord          : PCM 16 bits, 48 kHz, stéréo (encodé en Opus par @discordjs/voice)
+// ============================================================
+
+const FRAME_MS = 40;
+const INPUT_RATE = 16_000;
+const FRAME_BYTES = (INPUT_RATE / 1000) * FRAME_MS * 2;
+
+// Avance prise avant de lire une voix : absorbe l'irrégularité du réseau (sinon la voix grésille)
+const PREBUFFER_BYTES = FRAME_BYTES * 2;
+const PREBUFFER_MAX_TICKS = 2;
+// Au-delà d'une seconde de retard, on jette le plus ancien
+const MAX_BUFFER_BYTES = INPUT_RATE * 2;
+
+/** Mélange les voix de plusieurs personnes en un seul flux 16 kHz mono. */
+class VoiceMixer {
+  constructor() {
+    /** @type {Map<string, { data: Buffer, playing: boolean, waited: number }>} */
+    this.voices = new Map();
+  }
+
+  /**
+   * @param {string} userId
+   * @param {Buffer} pcm PCM 16 bits, 16 kHz, mono
+   */
+  push(userId, pcm) {
+    const voice = this.voices.get(userId) ?? { data: Buffer.alloc(0), playing: false, waited: 0 };
+    voice.data = Buffer.concat([voice.data, pcm]);
+    if (voice.data.length > MAX_BUFFER_BYTES) voice.data = voice.data.subarray(voice.data.length - MAX_BUFFER_BYTES);
+    this.voices.set(userId, voice);
+  }
+
+  remove(userId) {
+    this.voices.delete(userId);
+  }
+
+  /**
+   * Prochaine trame de FRAME_MS, complétée par du silence si besoin.
+   * @returns {Buffer | null} null si personne ne parle
+   */
+  nextFrame() {
+    const sum = new Int32Array(FRAME_BYTES / 2);
+    let hasVoice = false;
+
+    for (const [userId, voice] of this.voices) {
+      if (!voice.playing) {
+        voice.waited++;
+        if (voice.data.length < PREBUFFER_BYTES && voice.waited <= PREBUFFER_MAX_TICKS) continue;
+        voice.playing = true;
+      }
+
+      const chunk = voice.data.subarray(0, FRAME_BYTES);
+      voice.data = voice.data.subarray(chunk.length);
+      for (let i = 0; i + 1 < chunk.length; i += 2) sum[i / 2] += chunk.readInt16LE(i);
+      hasVoice = true;
+
+      if (voice.data.length === 0) this.voices.delete(userId);
+    }
+
+    if (!hasVoice) return null;
+
+    const frame = Buffer.alloc(FRAME_BYTES);
+    sum.forEach((sample, i) => frame.writeInt16LE(Math.max(-32768, Math.min(32767, sample)), i * 2));
+    return frame;
+  }
+}
+
+/**
+ * Convertit la voix de Gemini (24 kHz mono) au format attendu par Discord (48 kHz stéréo).
+ * Garde le dernier échantillon d'un morceau à l'autre pour éviter les clics aux jonctions.
+ */
+class OutputResampler {
+  constructor() {
+    this.previous = 0;
+  }
+
+  /** @param {Buffer} pcm */
+  convert(pcm) {
+    const samples = Math.floor(pcm.length / 2);
+    const out = Buffer.alloc(samples * 8);
+    for (let i = 0; i < samples; i++) {
+      const sample = pcm.readInt16LE(i * 2);
+      const middle = (this.previous + sample) >> 1;
+      out.writeInt16LE(middle, i * 8);
+      out.writeInt16LE(middle, i * 8 + 2);
+      out.writeInt16LE(sample, i * 8 + 4);
+      out.writeInt16LE(sample, i * 8 + 6);
+      this.previous = sample;
+    }
+    return out;
+  }
+}
+
+module.exports = { VoiceMixer, OutputResampler, FRAME_MS, FRAME_BYTES };
