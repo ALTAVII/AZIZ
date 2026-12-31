@@ -113,6 +113,13 @@ class ConversationReport {
     this.#write(["🔇 réponse bloquée : son nom n'a pas été entendu"]);
   }
 
+  /** Réponse jamais jouée, remplacée par celle à l'appel qui vient d'arriver. */
+  replyStale() {
+    this.reply = '';
+    this.delayMs = null;
+    if (this.heardParts.length > 0) this.#flushIn(NO_REPLY_MS);
+  }
+
   replyCut() {
     if (!this.reply) return;
     this.cut = true;

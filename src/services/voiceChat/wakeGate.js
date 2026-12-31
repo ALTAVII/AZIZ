@@ -8,7 +8,8 @@
 
 const WAKE = /(?<!\p{L})(az+i[zs]e?|عزيز)(?!\p{L})/iu;
 const WAKE_ALL = new RegExp(WAKE.source, 'giu');
-const ONLY_WAKE = /^[^\p{L}]*(az+i[zs]e?|عزيز)[^\p{L}]*$/iu;
+// Seulement son nom, une ou plusieurs fois
+const ONLY_WAKE = /^[^\p{L}]*((az+i[zs]e?|عزيز)[^\p{L}]*)+$/iu;
 
 // « Aziz, tais-toi » : appliqué ici, sans attendre que Gemini obéisse
 const HUSH = /^[^\p{L}]*(tais[- ]?toi|(ferme )?ta gueule|ferme ta bouche|ferme[- ]la|chut|silence|stop)(?!\p{L})/iu;
@@ -64,6 +65,7 @@ class WakeGate {
    * @param {() => void} handlers.onEnd Fin d'une réponse autorisée
    * @param {() => void} handlers.onCut Le bot doit se taire
    * @param {() => void} handlers.onBlocked Réponse jetée
+   * @param {() => void} [handlers.onStale] Réponse à du bavardage jetée, car on vient de l'appeler
    * @param {() => boolean} handlers.isSpeaking Le bot est en train de parler dans le salon
    * @param {() => boolean} [handlers.hasEars] La personne qui parle est écoutée à part pendant que le bot parle
    */
@@ -78,6 +80,7 @@ class WakeGate {
     /** @type {{ allowed: boolean, muted: boolean, done: boolean, alone: boolean, held: Buffer[] } | null} */
     this.turn = null;
     this.answerStartedAt = 0;
+    this.turnStartedAt = 0;
   }
 
   /** Gemini est en train de préparer une réponse. */
@@ -145,6 +148,23 @@ class WakeGate {
     return true;
   }
 
+  /**
+   * On vient de dire son nom alors qu'il ne parle pas, entendu par l'oreille de la personne :
+   * Gemini transcrit parfois mal son nom, l'une des deux transcriptions suffit.
+   * @param {number} phraseStartedAt Début de la phrase où on l'appelle
+   */
+  called(phraseStartedAt) {
+    if (this.turn && !this.turn.allowed && !this.turn.muted) {
+      if (phraseStartedAt <= this.turnStartedAt) return this.#release();
+      // Cette réponse retenue date d'avant l'appel : elle ne lui est pas destinée
+      clearTimeout(this.timer);
+      this.handlers.onStale?.();
+      if (this.turn.done) this.turn = null;
+      else this.turn.muted = true;
+    }
+    this.grant();
+  }
+
   /** On lui a dit de se taire : rien ne passe jusqu'au prochain appel. */
   hush() {
     this.sentence = '';
@@ -166,6 +186,7 @@ class WakeGate {
   #startTurn() {
     this.#dropHeld();
     const now = Date.now();
+    this.turnStartedAt = now;
     this.turn = { allowed: now < this.passUntil, muted: false, done: false, alone: false, held: [] };
     if (this.turn.allowed) this.#consumePass();
   }

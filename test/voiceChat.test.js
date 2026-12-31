@@ -476,6 +476,60 @@ test('Ears écoute chaque personne à part et dit qui a prononcé son nom', asyn
   assert.equal(clients[0].isOpen, false);
 });
 
+test("WakeGate accepte l'appel entendu par une oreille et jette une réponse d'avant l'appel", () => {
+  const played = [];
+  const gate = new WakeGate({
+    onAudio: (pcm) => played.push(String(pcm)),
+    onEnd() {},
+    onCut() {},
+    onBlocked() {},
+    isSpeaking: () => false,
+    hasEars: () => true,
+  });
+
+  // Gemini a mal transcrit le nom : la réponse retenue passe grâce à l'oreille
+  const before = Date.now() - 1000;
+  gate.audio('question');
+  gate.called(before);
+  gate.end();
+  assert.deepEqual(played, ['question']);
+
+  // Réponse à du bavardage, puis appel : seule la réponse à l'appel est jouée
+  for (const finished of [true, false]) {
+    played.length = 0;
+    gate.audio('bavardage');
+    if (finished) gate.end();
+    gate.called(Date.now() + 1);
+    gate.end();
+    gate.audio('Oui ?');
+    gate.end();
+    assert.deepEqual(played, ['Oui ?']);
+  }
+
+  // Son nom répété tout seul : la phrase suivante n'a pas besoin du nom
+  gate.heard('Aziz, Aziz, Aziz.');
+  gate.audio('Oui ?');
+  gate.end();
+  gate.audio('suite');
+  gate.end();
+  assert.deepEqual(played, ['Oui ?', 'Oui ?', 'suite']);
+  gate.close();
+});
+
+test('le rapport oublie une réponse jamais jouée', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rapports-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const report = new ConversationReport('serveur', dir);
+  report.said('bavardage', 500);
+  report.replyStale();
+  report.heard('Aziz ?', 'Lea');
+  report.said('Oui ?', 500);
+  report.flush();
+  const content = fs.readFileSync(listReports('serveur', dir)[0], 'utf8');
+  assert.match(content, /Aziz : Oui \?/);
+  assert.doesNotMatch(content, /bavardage/);
+});
+
 test('orderAfterName donne la suite du dernier appel', () => {
   assert.equal(orderAfterName('oh là là'), null);
   assert.equal(orderAfterName('Aziz, Aziz, tais-toi'), ', tais-toi');

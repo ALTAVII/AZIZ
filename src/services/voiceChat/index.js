@@ -156,7 +156,7 @@ function buildInstructions(botName, brothers = []) {
     `Tu réponds seulement quand on t'appelle « ${WAKE_WORD} », comme on appellerait Jarvis : « ${WAKE_WORD}, est-ce que tu peux… ».`,
     `Cette règle vaut pour chaque phrase, une par une : t'avoir appelé juste avant ne compte plus. Sans « ${WAKE_WORD} » dans la phrase, reste totalement silencieux, même si on te répond, si on réagit à ce que tu viens de dire ou si c'est la suite évidente de votre échange.`,
     `Exemple : on te dit « ${WAKE_WORD}, ça va ? », tu réponds. On enchaîne avec « moi aussi, et ta femme ? » : tu te tais. On te dit « ${WAKE_WORD}, et ta femme ? » : tu réponds.`,
-    `Seule exception, à part ton salut en arrivant : si on dit juste « ${WAKE_WORD} » et rien d'autre, réponds « Oui ? » et réponds à la phrase suivante, une seule, même sans ton nom.`,
+    `Seule exception, à part ton salut en arrivant : si on dit juste « ${WAKE_WORD} » (une ou plusieurs fois) et rien d'autre, réponds « Oui ? » et réponds à la phrase suivante, une seule, même sans ton nom.`,
     'Ne termine pas tes réponses par une question pour relancer la discussion.',
     'Sur les vraies questions (faits, actualité, conseils), sois exact et dis-le si tu ne sais pas. Pour un youtubeur, un streamer ou un serveur de jeu, ne dis que tu le connais que si tu en es sûr, sans deviner son contenu ; sinon, dis franchement que tu ne le connais pas. Tu peux inventer et exagérer seulement ce qui touche à ta vie de personnage.',
     // En dernier et prioritaire : le personnage a tendance à négocier son départ
@@ -211,6 +211,7 @@ class VoiceChatSession {
         this.report?.replyCut();
       },
       onBlocked: () => this.report?.replyBlocked(),
+      onStale: () => this.report?.replyStale(),
       isSpeaking: () => this.speaker.isSpeaking,
       hasEars: () => Boolean(this.ears?.covers([this.speakers.main()].filter(Boolean))),
     });
@@ -324,8 +325,13 @@ class VoiceChatSession {
       // Une voix d'avant sa réponse est la question à laquelle il répond déjà, transcrite en retard
       const duringAnswer = this.ears.lastVoiceAt(userId) > this.gate.answerStartedAt;
       if (duringAnswer && this.gate.calledWhileSpeaking()) this.calling = { userId, since: now, ready: false };
+      else if (duringAnswer && !HUSH.test(order)) this.gate.called(this.ears.phraseStartedAt(userId));
     }
-    if (this.calling?.userId !== userId) return;
+    if (this.calling?.userId !== userId) {
+      // « Aziz, tais-toi » pendant qu'il prépare sa réponse
+      if (!final && HUSH.test(order ?? '')) this.gate.hush();
+      return;
+    }
 
     if (HUSH.test(order ?? '')) {
       // Gemini ne reçoit pas l'ordre : il y répondrait

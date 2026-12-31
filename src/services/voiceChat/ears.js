@@ -30,7 +30,7 @@ class Ears extends EventEmitter {
   constructor(createClient) {
     super();
     this.createClient = createClient;
-    /** @type {Map<string, { client: import('./geminiLive').GeminiLive, spotter: NameSpotter, waiting: Buffer[], openedAt: number, lastVoiceAt: number, talking: boolean }>} */
+    /** @type {Map<string, { client: import('./geminiLive').GeminiLive, spotter: NameSpotter, waiting: Buffer[], openedAt: number, lastVoiceAt: number, phraseStartedAt: number, talking: boolean }>} */
     this.ears = new Map();
     /** @type {Map<string, number>} Personnes sans oreille, et quand réessayer */
     this.deaf = new Map();
@@ -39,6 +39,10 @@ class Ears extends EventEmitter {
   /** Toutes ces personnes sont-elles écoutées à part ? */
   covers(userIds) {
     return userIds.every((id) => this.ears.has(id));
+  }
+
+  phraseStartedAt(userId) {
+    return this.ears.get(userId)?.phraseStartedAt ?? 0;
   }
 
   lastVoiceAt(userId) {
@@ -50,7 +54,10 @@ class Ears extends EventEmitter {
     for (const [userId, frame] of voices) {
       const ear = this.ears.get(userId) ?? this.#open(userId, now);
       if (!ear) continue;
-      if (!ear.talking) ear.spotter.reset();
+      if (!ear.talking) {
+        ear.spotter.reset();
+        ear.phraseStartedAt = now;
+      }
       ear.talking = true;
       ear.lastVoiceAt = now;
       this.#send(ear, frame);
@@ -87,7 +94,15 @@ class Ears extends EventEmitter {
     }
 
     const client = this.createClient();
-    const ear = { client, spotter: new NameSpotter(), waiting: [], openedAt: now, lastVoiceAt: now, talking: false };
+    const ear = {
+      client,
+      spotter: new NameSpotter(),
+      waiting: [],
+      openedAt: now,
+      lastVoiceAt: now,
+      phraseStartedAt: now,
+      talking: false,
+    };
     this.ears.set(userId, ear);
     const flush = () => {
       for (const frame of ear.waiting.splice(0)) client.sendAudio(frame);
