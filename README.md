@@ -125,7 +125,7 @@ Dans le [portail développeur Discord](https://discord.com/developers/applicatio
 
 ## Discussion vocale (`@Aziz viens`)
 
-Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui parle en commençant par « Aziz » (« Aziz, est-ce que tu peux… »), à plusieurs si on veut. Sans son nom, il reste silencieux, sauf si on répond à une question qu'il vient de poser. On peut lui couper la parole. On peut lui demander de partir à voix haute (« Aziz, pars », et seulement cette phrase) ou écrire `@Aziz pars` ; il part aussi tout seul quand le salon est vide ou après 5 minutes sans échange. Une seule discussion à la fois par serveur.
+Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui parle en commençant par « Aziz » (« Aziz, est-ce que tu peux… »), à plusieurs si on veut. Il faut redire son nom à chaque phrase, sinon il reste silencieux. On peut lui couper la parole. On peut lui demander de partir à voix haute (« Aziz, pars », et seulement cette phrase) ou écrire `@Aziz pars` ; il part aussi tout seul quand le salon est vide ou après 5 minutes sans échange. Une seule discussion à la fois par serveur.
 
 - **Configuration** : créer une clé sur [Google AI Studio](https://aistudio.google.com/apikey) et la mettre dans `.env` (`GEMINI_API_KEY`). `GEMINI_VOICE` change la voix.
 - **Vie privée** : tant que le bot est là, les voix du salon sont envoyées à Google Gemini. Avec l'offre gratuite, Google peut s'en servir pour améliorer ses produits. Le bot n'enregistre rien.
