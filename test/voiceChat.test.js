@@ -15,6 +15,8 @@ const {
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
+const { EventEmitter } = require('node:events');
+const { Ears } = require('../src/services/voiceChat/ears');
 const { WakeGate, NameSpotter, orderAfterName } = require('../src/services/voiceChat/wakeGate');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
@@ -424,6 +426,54 @@ test('SpeakerTracker ne prend pas un micro resté ouvert pour la personne qui pa
   // Un choc bref et fort ne suffit pas
   for (let i = 0; i < 3; i++) speakers.add(['alta'], (now += 40), new Map([['alta', 20000]]));
   assert.equal(speakers.main(), 'thomas');
+});
+
+test('Ears écoute chaque personne à part et dit qui a prononcé son nom', async () => {
+  const clients = [];
+  const ears = new Ears(() => {
+    const client = Object.assign(new EventEmitter(), {
+      isOpen: false,
+      sent: 0,
+      connect: async () => (client.isOpen = true),
+      sendAudio: () => client.sent++,
+      endAudio() {},
+      close: () => (client.isOpen = false),
+    });
+    clients.push(client);
+    return client;
+  });
+  const heard = [];
+  ears.on('text', ({ userId, isNew }) => isNew && heard.push(userId));
+
+  ears.hear(
+    new Map([
+      ['alta', pcm(1, 1)],
+      ['kykzer', pcm(1, 1)],
+    ]),
+    0,
+  );
+  await new Promise(setImmediate);
+  // La voix dite pendant la connexion n'est pas perdue
+  assert.deepEqual(
+    clients.map(({ sent }) => sent),
+    [1, 1],
+  );
+  clients[0].emit('interim', 'Aziz, ça va');
+  clients[1].emit('interim', 'je code un mod');
+  assert.deepEqual(heard, ['alta']);
+
+  // Nouvelle phrase : son nom compte de nouveau, même sans la fin de la précédente
+  ears.hear(new Map(), 700);
+  ears.hear(new Map([['alta', pcm(1, 1)]]), 800);
+  clients[0].emit('interim', 'Aziz, tais-toi');
+  assert.deepEqual(heard, ['alta', 'alta']);
+
+  // Une oreille refusée par Google n'est pas retentée tout de suite
+  clients[1].emit('closed');
+  assert.equal(ears.covers(['alta']), true);
+  assert.equal(ears.covers(['kykzer']), false);
+  ears.close();
+  assert.equal(clients[0].isOpen, false);
 });
 
 test('orderAfterName donne la suite du dernier appel', () => {

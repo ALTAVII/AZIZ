@@ -23,6 +23,8 @@ class VoiceMixer {
     this.voices = new Map();
     /** @type {string[]} ID des personnes entendues dans la dernière trame */
     this.speakers = [];
+    /** @type {Map<string, Buffer>} Voix de chacune dans cette trame */
+    this.frames = new Map();
     /** @type {Map<string, number>} Volume moyen de chacune dans cette trame */
     this.levels = new Map();
   }
@@ -50,6 +52,7 @@ class VoiceMixer {
     const sum = new Int32Array(FRAME_BYTES / 2);
     this.speakers = [];
     this.levels = new Map();
+    this.frames = new Map();
 
     for (const [userId, voice] of this.voices) {
       if (!voice.playing) {
@@ -67,6 +70,7 @@ class VoiceMixer {
         volume += Math.abs(sample);
       }
       this.speakers.push(userId);
+      this.frames.set(userId, Buffer.concat([chunk], FRAME_BYTES));
       this.levels.set(userId, volume / (FRAME_BYTES / 2));
 
       if (voice.data.length === 0) this.voices.delete(userId);

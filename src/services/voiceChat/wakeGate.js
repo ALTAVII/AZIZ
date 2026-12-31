@@ -65,7 +65,7 @@ class WakeGate {
    * @param {() => void} handlers.onCut Le bot doit se taire
    * @param {() => void} handlers.onBlocked Réponse jetée
    * @param {() => boolean} handlers.isSpeaking Le bot est en train de parler dans le salon
-   * @param {() => boolean} [handlers.hasEars] La deuxième oreille écoute pendant que le bot parle
+   * @param {() => boolean} [handlers.hasEars] La personne qui parle est écoutée à part pendant que le bot parle
    */
   constructor(handlers) {
     this.handlers = handlers;
@@ -78,6 +78,11 @@ class WakeGate {
     /** @type {{ allowed: boolean, muted: boolean, done: boolean, alone: boolean, held: Buffer[] } | null} */
     this.turn = null;
     this.answerStartedAt = 0;
+  }
+
+  /** Gemini est en train de préparer une réponse. */
+  get isAnswering() {
+    return Boolean(this.turn && !this.turn.done);
   }
 
   /** La réponse en cours de génération ne sera pas entendue. */
@@ -128,7 +133,7 @@ class WakeGate {
   }
 
   /**
-   * On vient de dire le nom du bot, entendu par la deuxième oreille.
+   * On vient de dire le nom du bot, entendu par l'oreille de la personne.
    * @returns {boolean} true si on l'appelle : il se tait, et la phrase doit être transmise à Gemini
    */
   calledWhileSpeaking() {

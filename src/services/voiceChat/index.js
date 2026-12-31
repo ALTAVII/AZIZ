@@ -23,7 +23,8 @@ const { VoiceMixer, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = requi
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
-const { WakeGate, NameSpotter, orderAfterName, HUSH, WAKE } = require('./wakeGate');
+const { Ears } = require('./ears');
+const { WakeGate, orderAfterName, HUSH, WAKE } = require('./wakeGate');
 
 const log = createLogger('vocal');
 
@@ -58,8 +59,11 @@ const SPEAKER_TOOL = {
 
 // Une personne doit parler au moins ce temps pour être annoncée (10 trames = 400 ms)
 const MIN_ANNOUNCE_FRAMES = 10;
-// Délai pour rattacher un appel transcrit par Gemini à une phrase dite pendant que le bot parlait
-const MISSED_CALL_MS = 5_000;
+// Celui qui a dit « Aziz » reste la personne qui parle pendant ce temps, même si d'autres micros s'activent
+const CALLER_MS = 8_000;
+// Les oreilles peuvent transcrire « Aziz » un peu après Gemini
+const EARS_LATE_MS = 1_500;
+const SPEAKER_WAIT_MS = 400;
 // Voix gardées de côté pendant que le bot parle (15 s)
 const MAX_ASIDE_FRAMES = 375;
 // Une phrase finie depuis plus longtemps quand le bot se tait ne lui était pas adressée
@@ -76,6 +80,7 @@ const PRESENCE_TOOL = {
   behavior: 'BLOCKING',
 };
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SILENCE = Buffer.alloc(FRAME_BYTES);
 
 /** @type {Map<string, VoiceChatSession>} Discussions en cours, par serveur */
@@ -181,13 +186,12 @@ class VoiceChatSession {
     this.speakers = new SpeakerTracker();
     /** @type {Buffer[]} Voix entendues pendant que le bot parle, pas encore transmises à Gemini */
     this.aside = [];
-    /** @type {{ since: number, ready: boolean } | null} On vient de l'appeler pendant qu'il parlait */
+    /** @type {{ userId: string, since: number, ready: boolean } | null} On vient de l'appeler pendant qu'il parlait */
     this.calling = null;
-    this.spotter = new NameSpotter();
-    /** Dernière transcription de la deuxième oreille */
+    /** @type {{ userId: string, at: number } | null} Dernière personne à avoir dit « Aziz » */
+    this.caller = null;
+    /** Dernière transcription des oreilles */
     this.earsText = '';
-    /** Moment où une phrase est partie à Gemini sans que la deuxième oreille y entende « Aziz » */
-    this.missedAt = 0;
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
     this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
@@ -208,11 +212,11 @@ class VoiceChatSession {
       },
       onBlocked: () => this.report?.replyBlocked(),
       isSpeaking: () => this.speaker.isSpeaking,
-      hasEars: () => Boolean(this.ears?.isOpen),
+      hasEars: () => Boolean(this.ears?.covers([this.speakers.main()].filter(Boolean))),
     });
     /** @type {GeminiLive | null} Créé au démarrage, une fois les pseudos des frères connus */
     this.gemini = null;
-    /** @type {GeminiLive | null} Deuxième oreille, qui guette le nom du bot pendant qu'il parle */
+    /** @type {Ears | null} Une oreille par personne, pour savoir qui dit « Aziz », même pendant que le bot parle */
     this.ears = null;
   }
 
@@ -266,12 +270,15 @@ class VoiceChatSession {
   #fillReport() {
     this.report.event('Aziz rejoint le salon');
     this.gemini.on('heard', (text) => {
-      const member = this.guild.members.cache.get(this.speakers.main());
+      const member = this.#speakerNow();
       this.report.heard(text, member ? spokenName(member) : "Quelqu'un");
-      if (WAKE.test(text) && Date.now() - this.missedAt < MISSED_CALL_MS) {
-        this.missedAt = 0;
-        this.report.note(`👂 appel pas repéré pendant qu'il parlait (deuxième oreille : « ${this.earsText} »)`);
-      }
+      if (!WAKE.test(text)) return;
+      setTimeout(() => {
+        if (this.stopped || Date.now() - (this.caller?.at ?? 0) < CALLER_MS) return;
+        this.report.note(
+          `👂 on ne sait pas qui a dit « ${WAKE_WORD} » (dernière phrase transcrite : « ${this.earsText} »)`,
+        );
+      }, EARS_LATE_MS).unref();
     });
     this.gemini.on('said', (text) => {
       if (!this.gate.isMuted) this.report.said(text, Date.now() - this.lastVoiceAt);
@@ -283,62 +290,72 @@ class VoiceChatSession {
 
   /** Sans elle, le bot marche quand même, mais parler pendant sa réponse peut la raccourcir. */
   #startEars() {
-    this.ears = new GeminiLive({
-      apiKey: GEMINI_API_KEY,
-      model: GEMINI_EARS_MODEL,
-      setup: {
-        generationConfig: { responseModalities: ['TEXT'] },
-        inputAudioTranscription: { languageCodes: ['fr-FR'], customVocabulary: [WAKE_WORD, `${WAKE_WORD}, tais-toi`] },
-      },
-    });
-    const spotter = this.spotter;
-    const listen = (text, final) => {
-      this.earsText = text;
-      const isNew = spotter.spot(text, final);
-      // Sans voix de côté, c'est la transcription en retard d'une phrase déjà transmise
-      if (isNew && this.aside.length > 0 && this.gate.calledWhileSpeaking()) {
-        this.calling = { since: Date.now(), ready: false };
-      }
-      if (!this.calling) return;
-
-      const order = orderAfterName(text) ?? '';
-      if (HUSH.test(order)) {
-        // Gemini ne reçoit pas l'ordre : il y répondrait
-        this.gate.hush();
-        const member = this.guild.members.cache.get(this.speakers.main());
-        this.report?.event(`🤫 se tait, demandé par ${member ? spokenName(member) : 'inconnu'}`);
-        this.calling = null;
-        this.aside = [];
-        this.ears.endAudio();
-      } else if (final || (order.match(/\p{L}+/gu)?.length ?? 0) >= CALL_WORDS) {
-        this.calling.ready = true;
-      }
-    };
-    this.ears.on('interim', (text) => listen(text, false));
-    this.ears.on('heard', (text) => listen(text, true));
-    this.ears.on('reconnected', () => this.report?.event('Deuxième oreille rétablie après une coupure'));
-    this.ears.on('closed', () => {
-      log.warn('Deuxième oreille perdue');
-      this.report?.event('Deuxième oreille perdue');
-    });
-    this.ears.connect().then(
-      () => log.info('Deuxième oreille prête'),
-      (err) => {
-        if (!this.stopped) log.warn(`Deuxième oreille indisponible : ${err.message}`);
-      },
+    this.ears = new Ears(
+      () =>
+        new GeminiLive({
+          apiKey: GEMINI_API_KEY,
+          model: GEMINI_EARS_MODEL,
+          setup: {
+            generationConfig: { responseModalities: ['TEXT'] },
+            inputAudioTranscription: {
+              languageCodes: ['fr-FR'],
+              customVocabulary: [WAKE_WORD, `${WAKE_WORD}, tais-toi`],
+            },
+          },
+        }),
     );
+    this.ears.on('text', (heard) => this.#earHeard(heard));
+  }
+
+  /** Une personne vient de dire quelque chose, transcrit à part des autres voix. */
+  #earHeard({ userId, text, final, isNew }) {
+    const now = Date.now();
+    const order = orderAfterName(text);
+    const name = () => {
+      const member = this.guild.members.cache.get(userId);
+      return member ? spokenName(member) : 'inconnu';
+    };
+    this.earsText = text.trim();
+
+    // La même phrase continue : c'est toujours cette personne qui l'appelle
+    if (isNew || (order !== null && this.caller?.userId === userId)) this.caller = { userId, at: now };
+    if (isNew) {
+      this.report?.calledBy(name());
+      // Une voix d'avant sa réponse est la question à laquelle il répond déjà, transcrite en retard
+      const duringAnswer = this.ears.lastVoiceAt(userId) > this.gate.answerStartedAt;
+      if (duringAnswer && this.gate.calledWhileSpeaking()) this.calling = { userId, since: now, ready: false };
+    }
+    if (this.calling?.userId !== userId) return;
+
+    if (HUSH.test(order ?? '')) {
+      // Gemini ne reçoit pas l'ordre : il y répondrait
+      this.gate.hush();
+      this.report?.event(`🤫 se tait, demandé par ${name()}`);
+      this.calling = null;
+      this.aside = [];
+    } else if (final || (order?.match(/\p{L}+/gu)?.length ?? 0) >= CALL_WORDS) {
+      this.calling.ready = true;
+    }
+  }
+
+  /** Personne à qui le bot a affaire : celle qui l'a appelé, sinon celle qui parle le plus. */
+  #speakerNow(minFrames) {
+    const called = this.caller && Date.now() - this.caller.at < CALLER_MS;
+    return this.guild.members.cache.get(called ? this.caller.userId : this.speakers.main(minFrames)) ?? null;
   }
 
   /** Transmet à Gemini ce qui a été dit pendant que le bot parlait. */
   #passAside() {
-    this.#announceSpeaker();
+    this.#announceSpeaker(true);
     for (const frame of this.aside.splice(0)) this.gemini.sendAudio(frame);
   }
 
-  #handleToolCall(call) {
+  async #handleToolCall(call) {
     if (call.name === SPEAKER_TOOL.name) {
       this.gate.keepPass();
-      const member = this.guild.members.cache.get(this.speakers.main());
+      if (Date.now() - (this.caller?.at ?? 0) >= CALLER_MS) await wait(SPEAKER_WAIT_MS);
+      if (this.stopped) return;
+      const member = this.#speakerNow();
       this.report?.note(`🔎 vérifie qui parle : ${member ? spokenName(member) : 'inconnu'}`);
       return this.gemini.sendToolResponse(call, { personne: member ? introduce(member) : 'inconnue' });
     }
@@ -387,10 +404,10 @@ class VoiceChatSession {
   }
 
   /** Dit à Gemini qui parle, quand ce n'est plus la même personne. */
-  #announceSpeaker() {
-    // Une note coupe la réponse en cours : on attend que le bot se taise
-    if (this.speaker.isSpeaking) return;
-    const userId = this.speakers.main(MIN_ANNOUNCE_FRAMES);
+  #announceSpeaker(force = false) {
+    // Une note coupe la réponse en cours, même pas encore audible : on attend qu'elle soit finie
+    if (this.speaker.isSpeaking || (this.gate.isAnswering && !force)) return;
+    const userId = this.#speakerNow(MIN_ANNOUNCE_FRAMES)?.id;
     if (!userId || userId === this.announcedSpeaker) return;
     const member = this.guild.members.cache.get(userId);
     if (!member) return;
@@ -409,7 +426,6 @@ class VoiceChatSession {
     let framesDone = 0;
     let silentMs = Infinity; // Infinity : rien à terminer tant que personne n'a parlé
     let lastSentAt = startedAt;
-    let earsUsedAt = startedAt;
     this.lastActivityAt = startedAt;
 
     this.timer = setInterval(() => {
@@ -430,6 +446,7 @@ class VoiceChatSession {
       for (; framesDone < framesDue; framesDone++) {
         const botSpeaking = this.speaker.isSpeaking;
         const frames = this.noiseFilter.push(this.mixer.nextFrame(), botSpeaking);
+        this.ears.hear(this.mixer.frames, now);
         if (frames.length > 0) {
           this.speakers.add(this.mixer.speakers, now, this.mixer.levels);
           this.lastActivityAt = now;
@@ -437,33 +454,26 @@ class VoiceChatSession {
 
         // Pendant que le bot parle, Gemini n'entend rien : une voix raccourcirait sa réponse
         if (this.calling) {
-          const { ready, since } = this.calling;
-          if (ready || now - this.lastVoiceAt >= CALL_SILENCE_MS || now - since >= CALL_MAX_MS || !this.ears.isOpen) {
+          const { userId, ready, since } = this.calling;
+          const quietMs = now - this.ears.lastVoiceAt(userId);
+          if (ready || quietMs >= CALL_SILENCE_MS || now - since >= CALL_MAX_MS) {
             this.calling = null;
             this.gate.grant();
             this.#passAside();
             silentMs = 0;
-            this.ears.endAudio();
           }
         }
-        const aside = (botSpeaking || this.calling) && this.ears.isOpen;
+        const aside = this.calling || (botSpeaking && this.ears.covers(this.mixer.speakers));
         if (aside && (frames.length > 0 || this.aside.length > 0)) {
-          if (this.aside.length === 0) this.spotter.reset();
-          for (const frame of frames.length > 0 ? frames : [SILENCE]) {
-            this.ears.sendAudio(frame);
-            this.aside.push(frame);
-          }
+          this.aside.push(...(frames.length > 0 ? frames : [SILENCE]));
           this.aside = this.aside.slice(-MAX_ASIDE_FRAMES);
-          earsUsedAt = now;
         } else if (!botSpeaking && !this.calling && this.aside.length > 0) {
           // Le bot vient de finir : la phrase en cours lui est peut-être adressée
           if (now - this.lastVoiceAt < ASIDE_RECENT_MS) {
             this.#passAside();
-            this.missedAt = now;
             silentMs = 0;
           }
           this.aside = [];
-          this.ears.endAudio();
         }
 
         if (frames.length > 0) this.lastVoiceAt = now;
@@ -487,10 +497,6 @@ class VoiceChatSession {
         this.gemini.sendAudio(SILENCE);
         this.gemini.endAudio();
         lastSentAt = now;
-      }
-      if (now - earsUsedAt >= KEEPALIVE_MS) {
-        this.ears.sendAudio(SILENCE);
-        earsUsedAt = now;
       }
       if (now - this.lastActivityAt >= IDLE_LEAVE_MS) this.#autoStop('idle');
     }, FRAME_MS);
