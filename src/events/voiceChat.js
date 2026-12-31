@@ -61,9 +61,10 @@ async function join(message) {
   }
 
   // startSession réserve la place tout de suite : on l'appelle avant tout `await`
-  const starting = voiceChat.startSession(channel, (reason) => {
+  const onAutoStop = (reason) => {
     message.channel.send(AUTO_STOP_TEXT[reason]).catch((err) => log.debug(`Message impossible : ${err.message}`));
-  });
+  };
+  const starting = voiceChat.startSession(channel, onAutoStop, message.channel);
   const [notice, start] = await Promise.allSettled([
     reply(message, `🎙️ Je me connecte au vocal.${VOICE_REPORTS ? " Nos échanges sont notés pour m'améliorer." : ''}`),
     starting,
