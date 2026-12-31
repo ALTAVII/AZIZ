@@ -2,6 +2,9 @@
 .env
 .vs/
 
+# Rapports des échanges vocaux (paroles des membres)
+rapports/
+
 # Sauvegardes automatiques de fichiers JSON illisibles + fichiers temporaires d'écriture
 *.corrupt-*
 *.tmp

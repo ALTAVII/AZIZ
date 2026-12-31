@@ -4,6 +4,7 @@
 //
 // Événements émis :
 //   'audio' (Buffer PCM 24 kHz mono), 'interrupted', 'turnComplete',
+//   'heard' et 'said' (transcriptions, si `transcribe` est activé),
 //   'toolCall' ({ id, name, args }, à qui répondre avec sendToolResponse),
 //   'reconnected' (connexion rétablie), 'closed' (connexion perdue définitivement)
 // ============================================================
@@ -22,11 +23,20 @@ const STABLE_AFTER_MS = 30_000;
 
 class GeminiLive extends EventEmitter {
   /**
-   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], endpoint?: string, retryDelayMs?: number }} options
+   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], transcribe?: boolean, endpoint?: string, retryDelayMs?: number }} options
    */
-  constructor({ apiKey, model, voice, instructions, tools = [], endpoint = ENDPOINT, retryDelayMs = 1000 }) {
+  constructor({
+    apiKey,
+    model,
+    voice,
+    instructions,
+    tools = [],
+    transcribe = false,
+    endpoint = ENDPOINT,
+    retryDelayMs = 1000,
+  }) {
     super();
-    this.options = { apiKey, model, voice, instructions, tools, endpoint, retryDelayMs };
+    this.options = { apiKey, model, voice, instructions, tools, transcribe, endpoint, retryDelayMs };
     this.socket = null;
     this.pendingSocket = null;
     this.resumeHandle = null;
@@ -45,7 +55,7 @@ class GeminiLive extends EventEmitter {
   }
 
   #setupMessage() {
-    const { model, voice, instructions, tools } = this.options;
+    const { model, voice, instructions, tools, transcribe } = this.options;
     return {
       setup: {
         model: `models/${model}`,
@@ -58,6 +68,7 @@ class GeminiLive extends EventEmitter {
         },
         systemInstruction: { parts: [{ text: instructions }] },
         ...(tools.length > 0 && { tools: [{ functionDeclarations: tools }] }),
+        ...(transcribe && { inputAudioTranscription: {}, outputAudioTranscription: {} }),
         // Sans compression, une session audio est coupée au bout de 15 minutes
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
@@ -125,6 +136,8 @@ class GeminiLive extends EventEmitter {
 
     const content = message.serverContent;
     if (content) {
+      if (content.inputTranscription?.text) this.emit('heard', content.inputTranscription.text);
+      if (content.outputTranscription?.text) this.emit('said', content.outputTranscription.text);
       if (content.interrupted) this.emit('interrupted');
       for (const part of content.modelTurn?.parts ?? []) {
         if (part.inlineData?.data) this.emit('audio', Buffer.from(part.inlineData.data, 'base64'));

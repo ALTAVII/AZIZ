@@ -4,15 +4,17 @@
 //   voix des membres → Opus → PCM 16 kHz → mixage → Gemini Live
 //   Gemini Live → PCM 24 kHz → 48 kHz stéréo → salon vocal
 //
-// Une seule discussion par serveur. Rien n'est enregistré par le bot.
+// Une seule discussion par serveur. L'audio n'est jamais enregistré ; les échanges avec le
+// bot sont notés par écrit si VOICE_REPORTS est activé (voir report.js).
 // ============================================================
 
 const OpusScript = require('opusscript');
 const { VoiceConnectionStatus, entersState, joinVoiceChannel } = require('@discordjs/voice');
-const { BROTHER_IDS, GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE } = require('../../config');
+const { BROTHER_IDS, GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE, VOICE_REPORTS } = require('../../config');
 const { createLogger } = require('../../logger');
 const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
+const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
 
 const log = createLogger('vocal');
@@ -147,6 +149,9 @@ class VoiceChatSession {
     this.announcedSpeaker = null;
     /** @type {string | null} Dernière personne entendue seule */
     this.lastSpeaker = null;
+    this.lastVoiceAt = 0;
+    /** @type {ConversationReport | null} */
+    this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
     /** @type {string[]} Arrivées à signaler dès que le bot se tait */
     this.pendingArrivals = [];
     /** @type {Map<string, OpusScript>} */
@@ -166,6 +171,7 @@ class VoiceChatSession {
       voice: GEMINI_VOICE,
       instructions: buildInstructions(this.guild.client.user.username, brothers),
       tools: [LEAVE_TOOL, SPEAKER_TOOL],
+      transcribe: VOICE_REPORTS,
     });
     this.connection = joinVoiceChannel({
       channelId: this.channelId,
@@ -193,11 +199,24 @@ class VoiceChatSession {
     this.gemini.on('interrupted', () => this.speaker.stop());
     // La nouvelle connexion a pu perdre le fil : on lui redira qui parle
     this.gemini.on('reconnected', () => (this.announcedSpeaker = null));
+    if (this.report) this.#fillReport();
     this.gemini.on('closed', () => this.#autoStop('gemini'));
 
     this.connection.receiver.speaking.on('start', (userId) => this.#listenTo(userId));
     this.#startSending();
     this.gemini.sendText('Tu viens de rejoindre le salon vocal. Salue tout le monde en une phrase courte.');
+  }
+
+  #fillReport() {
+    this.report.event('Aziz rejoint le salon');
+    this.gemini.on('heard', (text) => {
+      const member = this.guild.members.cache.get(this.lastSpeaker);
+      this.report.heard(text, member ? spokenName(member) : "Quelqu'un");
+    });
+    this.gemini.on('said', (text) => this.report.said(text, Date.now() - this.lastVoiceAt));
+    this.gemini.on('turnComplete', () => this.report.replyDone());
+    this.gemini.on('interrupted', () => this.report.replyCut());
+    this.gemini.on('reconnected', () => this.report.event('Connexion à Gemini rétablie après une coupure'));
   }
 
   #handleToolCall(call) {
@@ -209,6 +228,7 @@ class VoiceChatSession {
     if (call.name !== LEAVE_TOOL.name) return this.gemini.sendToolResponse(call, { erreur: 'Action inconnue' });
 
     this.gemini.sendToolResponse(call, { consigne: 'Tu pars. Dis au revoir en une phrase très courte.' });
+    this.report?.event('Départ demandé à la voix', true);
     this.leaving ??= { deadline: Date.now() + GOODBYE_MAX_MS, spoke: false };
   }
 
@@ -287,6 +307,7 @@ class VoiceChatSession {
         if (frame) {
           silentMs = 0;
           this.lastActivityAt = now;
+          this.lastVoiceAt = now;
           this.#announceSpeaker();
         } else if (silentMs >= TRAILING_SILENCE_MS) {
           continue;
@@ -331,6 +352,7 @@ class VoiceChatSession {
 
   #autoStop(reason) {
     if (this.stopped) return;
+    this.report?.event(reason === 'idle' ? 'Personne ne parle depuis 5 minutes' : 'Connexion à Gemini perdue');
     this.stop();
     this.onAutoStop(reason);
   }
@@ -341,6 +363,7 @@ class VoiceChatSession {
     if (sessions.get(this.guild.id) === this) sessions.delete(this.guild.id);
 
     clearInterval(this.timer);
+    if (this.lastActivityAt) this.report?.event('Aziz quitte le salon');
     this.gemini?.close();
     this.speaker.stop();
     if (this.connection && this.connection.state.status !== VoiceConnectionStatus.Destroyed) this.connection.destroy();

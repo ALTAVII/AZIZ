@@ -1,9 +1,12 @@
 // ============================================================
-// Discussion vocale : « @Aziz viens » / « @Aziz pars »
+// Discussion vocale : « @Aziz viens » / « @Aziz pars » / « @Aziz rapport »
 // ============================================================
 
 const { ChannelType, Events } = require('discord.js');
+const { VOICE_REPORTS } = require('../config');
 const voiceChat = require('../services/voiceChat');
+const { listReports } = require('../services/voiceChat/report');
+const { canUse } = require('../utils/permissions');
 const { createLogger } = require('../logger');
 
 const log = createLogger('vocal');
@@ -11,6 +14,7 @@ const log = createLogger('vocal');
 const KEYWORDS = new Map([
   ['viens', 'join'],
   ['pars', 'leave'],
+  ['rapport', 'report'],
 ]);
 
 const AUTO_STOP_TEXT = {
@@ -23,7 +27,7 @@ const AUTO_STOP_TEXT = {
  * hors mentions (« @bot d'où tu viens ? » ne déclenche rien).
  * @param {string} content
  * @param {string[]} mentionIds ID du bot et de son rôle (Discord propose les deux à l'autocomplétion)
- * @returns {'join' | 'leave' | null}
+ * @returns {'join' | 'leave' | 'report' | null}
  */
 function parseVoiceRequest(content, mentionIds) {
   const mentioned = [...content.matchAll(/<@[!&]?(\d+)>/g)].some(([, id]) => mentionIds.includes(id));
@@ -60,7 +64,10 @@ async function join(message) {
   const starting = voiceChat.startSession(channel, (reason) => {
     message.channel.send(AUTO_STOP_TEXT[reason]).catch((err) => log.debug(`Message impossible : ${err.message}`));
   });
-  const [notice, start] = await Promise.allSettled([reply(message, '🎙️ Je me connecte au vocal.'), starting]);
+  const [notice, start] = await Promise.allSettled([
+    reply(message, `🎙️ Je me connecte au vocal.${VOICE_REPORTS ? " Nos échanges sont notés pour m'améliorer." : ''}`),
+    starting,
+  ]);
 
   if (start.status === 'rejected') {
     log.error('Impossible de lancer la discussion vocale :', start.reason);
@@ -80,6 +87,22 @@ async function leave(message) {
   return reply(message, '👋 À plus !');
 }
 
+/** Envoie les rapports en privé : ils contiennent les paroles des membres. */
+async function sendReports(message) {
+  if (!canUse(message, 'admin')) return reply(message, '❌ Les rapports sont réservés aux admins.');
+  const files = listReports(message.guildId);
+  if (files.length === 0) return reply(message, '📭 Aucun rapport pour le moment.');
+  try {
+    await message.author.send({ content: '📝 Mes échanges en vocal des 7 derniers jours :', files });
+  } catch (err) {
+    log.warn(`Envoi du rapport impossible : ${err.message}`);
+    return reply(message, "❌ Je n'arrive pas à t'écrire en privé. Autorise les messages privés de ce serveur.");
+  }
+  return reply(message, "📝 Je t'ai envoyé les rapports en privé.");
+}
+
+const ACTIONS = { join, leave, report: sendReports };
+
 async function handleMessage(message) {
   if (message.author?.bot || !message.inGuild()) return;
 
@@ -88,7 +111,7 @@ async function handleMessage(message) {
   if (!action) return;
 
   try {
-    await (action === 'join' ? join(message) : leave(message));
+    await ACTIONS[action](message);
   } catch (err) {
     log.error('Erreur de la discussion vocale :', err);
   }

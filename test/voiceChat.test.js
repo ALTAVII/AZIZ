@@ -1,10 +1,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { VoiceMixer, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
+const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -194,4 +198,46 @@ test('GeminiLive ajoute du contexte sans demander de réponse', async (t) => {
     turns: [{ role: 'user', parts: [{ text: 'Karim parle' }] }],
     turnComplete: false,
   });
+});
+
+test('le rapport garde seulement ce qui concerne le bot', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rapports-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const report = new ConversationReport('serveur', dir);
+  const written = () =>
+    listReports('serveur', dir)
+      .map((file) => fs.readFileSync(file, 'utf8'))
+      .join('');
+
+  report.heard("j'ai un secret, et Aziza aussi", 'Lea');
+  report.flush();
+  assert.equal(written(), '');
+
+  report.heard('on mange quoi ce soir', 'Lea');
+  report.heard('Aziz, ', 'Karim');
+  report.heard('ça va ?', 'Karim');
+  report.said('Wallah ', 1500);
+  report.said('ça va khouya !', 1900);
+  report.replyDone();
+  report.flush();
+  assert.match(written(), /Karim : Aziz, ça va \?\n.*Aziz : Wallah ça va khouya ! \(1\.5 s\)\n$/);
+  assert.doesNotMatch(written(), /mange|secret|⚠️/);
+
+  report.heard('Aziz tu dors ?', 'Lea');
+  report.flush();
+  assert.match(written(), /Lea : Aziz tu dors \?\n.*pas de réponse\n$/);
+
+  report.heard('et ta femme ?', 'Lea');
+  report.said('Ma princesse', 800);
+  report.replyCut();
+  assert.match(written(), /répond sans avoir entendu son nom\n.*Ma princesse \(0\.8 s, coupé\)\n$/);
+
+  report.heard('Aziz, pars', 'Karim');
+  report.event('Départ demandé', true);
+  assert.match(written(), /Karim : Aziz, pars\n.*— Départ demandé\n$/);
+
+  deleteOldReports(Date.now() + 6 * 86_400_000, dir);
+  assert.equal(listReports('serveur', dir).length, 1);
+  deleteOldReports(Date.now() + 9 * 86_400_000, dir);
+  assert.equal(listReports('serveur', dir).length, 0);
 });
