@@ -9,6 +9,9 @@
 const WAKE = /(?<!\p{L})(az+i[zs]e?|عزيز)(?!\p{L})/iu;
 const ONLY_WAKE = /^[^\p{L}]*(az+i[zs]e?|عزيز)[^\p{L}]*$/iu;
 
+// « Aziz, tais-toi » : appliqué ici, sans attendre que Gemini obéisse
+const HUSH = /^[^\p{L}]*(tais[- ]?toi|ta gueule|ferme[- ]la|chut|silence|stop)(?!\p{L})/iu;
+
 // Temps laissé à Gemini pour répondre une fois le nom entendu
 const PASS_MS = 10_000;
 // Après un « Aziz » tout seul (« Oui ? »), la phrase suivante n'a pas besoin du nom
@@ -32,6 +35,8 @@ class WakeGate {
   constructor(handlers) {
     this.handlers = handlers;
     this.sentence = '';
+    /** @type {string | null} Ce qui suit le nom dans la phrase en cours */
+    this.order = null;
     this.lastHeardAt = 0;
     this.passUntil = 0;
     this.calledAlone = false;
@@ -47,7 +52,10 @@ class WakeGate {
   /** Morceau de transcription de ce qui est dit dans le salon. */
   heard(text) {
     const now = Date.now();
-    if (now - this.lastHeardAt > NEW_SENTENCE_MS) this.sentence = '';
+    if (now - this.lastHeardAt > NEW_SENTENCE_MS) {
+      this.sentence = '';
+      this.order = null;
+    }
     this.lastHeardAt = now;
     // Une majuscule commence un nouveau mot, même si la transcription a oublié l'espace
     const separator = /^\p{Lu}/u.test(text) ? ' ' : '';
@@ -57,11 +65,16 @@ class WakeGate {
     if (now < this.passUntil) this.passUntil = Math.max(this.passUntil, now + PASS_MS);
     if (this.calledAlone && /\p{L}/u.test(text)) this.calledAlone = false;
 
-    if (!WAKE.test(this.sentence)) return;
+    if (this.order !== null) this.order += separator + text;
+    const call = this.sentence.match(WAKE);
+    if (call) this.order = this.sentence.slice(call.index + call[0].length);
+    if (this.order !== null && HUSH.test(this.order)) return this.#hush();
+
+    if (!call) return;
     this.calledAlone = ONLY_WAKE.test(this.sentence);
     this.sentence = '';
 
-    if (this.turn && !this.turn.allowed) return this.#release();
+    if (this.turn && !this.turn.allowed && !this.turn.muted) return this.#release();
     const answering = this.turn && now - this.turn.startedAt < SAME_CALL_MS;
     if (answering) return;
     if (this.handlers.isSpeaking()) {
@@ -70,6 +83,15 @@ class WakeGate {
       this.handlers.onCut();
     }
     this.grant();
+  }
+
+  #hush() {
+    this.sentence = '';
+    this.order = null;
+    this.passUntil = 0;
+    this.calledAlone = false;
+    if (this.turn) this.turn.muted = true;
+    if (this.handlers.isSpeaking()) this.handlers.onCut();
   }
 
   /** @param {Buffer} pcm Voix de Gemini */
@@ -108,20 +130,13 @@ class WakeGate {
     this.turn = null;
   }
 
-  /** Gemini a fini sa réponse. */
+  /** Gemini a fini sa réponse, ou l'a arrêtée parce que quelqu'un parle. */
   end() {
     if (!this.turn || this.turn.done) return;
     this.turn.done = true;
     if (this.turn.allowed) return this.#finish();
     this.timer = setTimeout(() => this.#dropHeld(), LATE_TEXT_MS);
     this.timer.unref();
-  }
-
-  /** Gemini a coupé sa propre réponse. */
-  interrupted() {
-    if (this.turn && !this.turn.allowed) return this.#dropHeld();
-    this.turn = null;
-    this.handlers.onCut();
   }
 
   /** La réponse en cours se poursuit après une action : elle garde son autorisation. */
@@ -131,7 +146,7 @@ class WakeGate {
 
   #dropHeld() {
     clearTimeout(this.timer);
-    const blocked = this.turn && !this.turn.allowed;
+    const blocked = this.turn && !this.turn.allowed && !this.turn.muted;
     this.turn = null;
     if (blocked) this.handlers.onBlocked();
   }

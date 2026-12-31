@@ -87,13 +87,16 @@ async function leave(message) {
   return reply(message, '👋 À plus !');
 }
 
+// Discord accepte 10 fichiers par message
+const MAX_REPORTS = 10;
+
 /** Envoie les rapports en privé : ils contiennent les paroles des membres. */
 async function sendReports(message) {
   if (!canUse(message, 'admin')) return reply(message, '❌ Les rapports sont réservés aux admins.');
-  const files = listReports(message.guildId);
+  const files = listReports(message.guildId).slice(-MAX_REPORTS);
   if (files.length === 0) return reply(message, '📭 Aucun rapport pour le moment.');
   try {
-    await message.author.send({ content: '📝 Mes échanges en vocal des 7 derniers jours :', files });
+    await message.author.send({ content: '📝 Mes derniers vocaux, un fichier par discussion :', files });
   } catch (err) {
     log.warn(`Envoi du rapport impossible : ${err.message}`);
     return reply(message, "❌ Je n'arrive pas à t'écrire en privé. Autorise les messages privés de ce serveur.");

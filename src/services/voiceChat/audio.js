@@ -71,6 +71,38 @@ class VoiceMixer {
   }
 }
 
+// Pendant que le bot parle, un son plus court est pris pour un bruit
+const MIN_VOICE_FRAMES = 10;
+const FILTER_RESET_FRAMES = 15;
+
+/** Pendant que le bot parle, retient les bruits brefs : envoyés à Gemini, ils couperaient sa réponse. */
+class NoiseFilter {
+  constructor() {
+    this.held = [];
+    this.open = false;
+    this.quiet = 0;
+  }
+
+  /**
+   * @param {Buffer | null} frame Trame du mélangeur (null : silence)
+   * @param {boolean} botSpeaking
+   * @returns {Buffer[]} Trames à envoyer, retard compris
+   */
+  push(frame, botSpeaking) {
+    if (!frame) {
+      if (++this.quiet >= FILTER_RESET_FRAMES) {
+        this.held = [];
+        this.open = false;
+      }
+      return [];
+    }
+    this.quiet = 0;
+    this.held.push(frame);
+    if (!botSpeaking || this.held.length >= MIN_VOICE_FRAMES) this.open = true;
+    return this.open ? this.held.splice(0) : [];
+  }
+}
+
 /**
  * Convertit la voix de Gemini (24 kHz mono) au format attendu par Discord (48 kHz stéréo).
  * Garde le dernier échantillon d'un morceau à l'autre pour éviter les clics aux jonctions.
@@ -97,4 +129,4 @@ class OutputResampler {
   }
 }
 
-module.exports = { VoiceMixer, OutputResampler, FRAME_MS, FRAME_BYTES };
+module.exports = { VoiceMixer, NoiseFilter, OutputResampler, FRAME_MS, FRAME_BYTES };

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { WebSocketServer } = require('ws');
-const { VoiceMixer, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
+const { VoiceMixer, NoiseFilter, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
@@ -307,7 +307,29 @@ test("WakeGate bloque la voix du bot tant que son nom n'a pas été dit", (t) =>
   gate.heard('Aziz, tais-toi');
   gate.audio('f3');
   gate.end();
-  check(['f1', 'f2', 'coupé']);
+  // Après « tais-toi », même une réponse immédiate de Gemini ne passe pas
+  reply('ok je me tais');
+  check(['f1', 'f2', 'coupé', 'bloqué']);
+
+  // Le nom et l'ordre arrivent en deux morceaux, alors que Gemini a déjà tout généré
+  speaking = false;
+  gate.heard('Aziz, raconte');
+  reply('g');
+  speaking = true;
+  t.mock.timers.tick(5_000);
+  gate.heard('Aziz,');
+  gate.heard(' tais-toi.');
+  reply("d'accord");
+  check(['g', 'fin', 'coupé', 'coupé', 'bloqué']);
+
+  // Parler pendant la réponse ne coupe pas ce qui est déjà reçu
+  speaking = false;
+  gate.heard('Aziz, chante');
+  gate.audio('h');
+  gate.end();
+  speaking = true;
+  gate.heard('il est marrant');
+  check(['h', 'fin']);
 });
 
 test("le rapport oublie ce qui s'est dit avant l'appel, même par la même personne", (t) => {
@@ -331,4 +353,37 @@ test("le rapport oublie ce qui s'est dit avant l'appel, même par la même perso
   const written = fs.readFileSync(listReports('serveur', dir)[0], 'utf8');
   assert.match(written, /bloquée.*\n.*Karim : Ça va, Aziz \?\n.*Aziz : Hamdoullah \(0\.8 s\)\n$/);
   assert.doesNotMatch(written, /peux plus|secret|mon coin/);
+});
+
+test('NoiseFilter retient les bruits brefs seulement pendant que le bot parle', () => {
+  const filter = new NoiseFilter();
+  const push = (count, speaking) => Array.from({ length: count }, () => filter.push('x', speaking).length);
+  const silence = () => Array.from({ length: 15 }, () => filter.push(null, true));
+
+  assert.deepEqual(push(2, false), [1, 1]);
+  silence();
+  assert.deepEqual(push(5, true), [0, 0, 0, 0, 0]);
+  silence();
+  // Une vraie phrase passe en entier, début compris
+  assert.deepEqual(push(12, true), [0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 1, 1]);
+});
+
+test('chaque discussion a son propre rapport, même le même jour', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2026, 11, 31, 4, 6, 41) });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rapports-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const first = new ConversationReport('serveur', dir);
+  first.event('premier');
+  t.mock.timers.tick(60_000);
+  new ConversationReport('serveur', dir).event('second');
+  first.event('suite');
+
+  const files = listReports('serveur', dir);
+  assert.deepEqual(
+    files.map((file) => path.basename(file)),
+    ['2026-12-31_05h06m41.txt', '2026-12-31_05h07m41.txt'],
+  );
+  assert.match(fs.readFileSync(files[0], 'utf8'), /premier\n.*suite\n$/);
+  assert.doesNotMatch(fs.readFileSync(files[1], 'utf8'), /premier|suite/);
 });

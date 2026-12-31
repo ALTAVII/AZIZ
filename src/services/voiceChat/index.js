@@ -12,7 +12,7 @@ const OpusScript = require('opusscript');
 const { VoiceConnectionStatus, entersState, joinVoiceChannel } = require('@discordjs/voice');
 const { BROTHER_IDS, GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE, VOICE_REPORTS } = require('../../config');
 const { createLogger } = require('../../logger');
-const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
+const { VoiceMixer, NoiseFilter, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
@@ -144,6 +144,7 @@ class VoiceChatSession {
     this.onAutoStop = onAutoStop;
     this.stopped = false;
     this.mixer = new VoiceMixer();
+    this.noiseFilter = new NoiseFilter();
     /** @type {{ deadline: number, spoke: boolean } | null} Départ demandé, le temps de dire au revoir */
     this.leaving = null;
     /** @type {string | null} Dernière personne annoncée à Gemini */
@@ -208,7 +209,8 @@ class VoiceChatSession {
     this.gemini.on('audio', (pcm) => this.gate.audio(pcm));
     this.gemini.on('toolCall', (call) => this.#handleToolCall(call));
     this.gemini.on('turnComplete', () => this.gate.end());
-    this.gemini.on('interrupted', () => this.gate.interrupted());
+    // Gemini arrête sa réponse dès qu'on parle : ce qu'il a déjà dit est joué, seul « Aziz » le coupe
+    this.gemini.on('interrupted', () => this.gate.end());
     // La nouvelle connexion a pu perdre le fil : on lui redira qui parle
     this.gemini.on('reconnected', () => (this.announcedSpeaker = null));
     if (this.report) this.#fillReport();
@@ -228,6 +230,7 @@ class VoiceChatSession {
     });
     this.gemini.on('said', (text) => this.report.said(text, Date.now() - this.lastVoiceAt));
     this.gemini.on('turnComplete', () => this.report.replyDone());
+    this.gemini.on('interrupted', () => this.report.replyDone());
     this.gemini.on('reconnected', () => this.report.event('Connexion à Gemini rétablie après une coupure'));
   }
 
@@ -317,8 +320,8 @@ class VoiceChatSession {
       framesDone = Math.max(framesDone, framesDue - 1000 / FRAME_MS);
 
       for (; framesDone < framesDue; framesDone++) {
-        const frame = this.mixer.nextFrame();
-        if (frame) {
+        const frames = this.noiseFilter.push(this.mixer.nextFrame(), this.speaker.isSpeaking);
+        if (frames.length > 0) {
           silentMs = 0;
           this.lastActivityAt = now;
           this.lastVoiceAt = now;
@@ -329,7 +332,7 @@ class VoiceChatSession {
           silentMs += FRAME_MS;
         }
 
-        this.gemini.sendAudio(frame ?? SILENCE);
+        for (const frame of frames.length > 0 ? frames : [SILENCE]) this.gemini.sendAudio(frame);
         lastSentAt = now;
         if (silentMs >= TRAILING_SILENCE_MS) this.gemini.endAudio();
       }

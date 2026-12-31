@@ -1,7 +1,7 @@
 // ============================================================
 // report.js — Rapport écrit des échanges avec le bot en vocal
 //
-// Un fichier par serveur et par jour : rapports/<serveur>/<AAAA-MM-JJ>.txt
+// Un fichier par discussion : rapports/<serveur>/<AAAA-MM-JJ>_<HHhMMmSS>.txt
 // On ne garde que ce qui concerne le bot (phrases où on l'appelle, et ses réponses),
 // en texte seulement, pendant KEEP_DAYS jours.
 // ============================================================
@@ -33,7 +33,10 @@ class ConversationReport {
    * @param {string} [dir]
    */
   constructor(guildId, dir = REPORTS_DIR) {
+    const now = new Date();
+    const startedAt = time(now).replace(':', 'h').replace(':', 'm');
     this.dir = path.join(dir, guildId);
+    this.file = path.join(this.dir, `${day(now)}_${startedAt}.txt`);
     this.#reset();
   }
 
@@ -126,7 +129,7 @@ class ConversationReport {
     try {
       fs.mkdirSync(this.dir, { recursive: true });
       const content = lines.map((line) => `${time(now)}  ${line}\n`).join('');
-      fs.appendFileSync(path.join(this.dir, `${day(now)}.txt`), content);
+      fs.appendFileSync(this.file, content);
     } catch (err) {
       log.warn(`Écriture du rapport impossible : ${err.message}`);
     }
@@ -139,7 +142,7 @@ function listReports(guildId, dir = REPORTS_DIR) {
   if (!fs.existsSync(folder)) return [];
   return fs
     .readdirSync(folder)
-    .filter((name) => /^\d{4}-\d\d-\d\d\.txt$/.test(name))
+    .filter((name) => /^\d{4}-\d\d-\d\d(_\d\dh\d\dm\d\d)?\.txt$/.test(name))
     .sort()
     .map((name) => path.join(folder, name));
 }
@@ -150,7 +153,7 @@ function deleteOldReports(now = Date.now(), dir = REPORTS_DIR) {
   const oldest = day(new Date(now - KEEP_DAYS * DAY_MS));
   for (const guildId of fs.readdirSync(dir)) {
     for (const file of listReports(guildId, dir)) {
-      if (path.basename(file, '.txt') < oldest) fs.rmSync(file, { force: true });
+      if (path.basename(file).slice(0, oldest.length) < oldest) fs.rmSync(file, { force: true });
     }
   }
 }

@@ -129,7 +129,7 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 
 - **Configuration** : créer une clé sur [Google AI Studio](https://aistudio.google.com/apikey) et la mettre dans `.env` (`GEMINI_API_KEY`). `GEMINI_VOICE` change la voix.
 - **Vie privée** : tant que le bot est là, les voix du salon sont envoyées à Google Gemini. Avec l'offre gratuite, Google peut s'en servir pour améliorer ses produits. L'audio n'est jamais enregistré.
-- **Rapports** : les phrases où on appelle Aziz et ses réponses sont notées par écrit dans `rapports/`, puis effacées après 7 jours (le bot l'annonce en arrivant). Un admin les reçoit en privé en écrivant `@Aziz rapport`. `VOICE_REPORTS=off` dans `.env` les désactive.
+- **Rapports** : les phrases où on appelle Aziz et ses réponses sont notées par écrit dans `rapports/`, un fichier par discussion, puis effacées après 7 jours (le bot l'annonce en arrivant). Un admin reçoit les 10 derniers en privé en écrivant `@Aziz rapport`. `VOICE_REPORTS=off` dans `.env` les désactive.
 
 ## Système `/aéroport` (Arrivée / Départ)
 
