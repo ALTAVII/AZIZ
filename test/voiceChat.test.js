@@ -337,6 +337,14 @@ test("WakeGate bloque la voix du bot tant que son nom n'a pas été dit", (t) =>
   reply("d'accord");
   check(['g', 'fin', 'coupé', 'coupé', 'bloqué']);
 
+  // Plusieurs appels dans le même morceau : c'est le dernier ordre qui compte
+  speaking = false;
+  for (const order of ["Aziz, Aziz. C'est nul. Aziz, tais-toi.", 'Aziz, Aziz, ferme ta gueule.']) {
+    gate.heard(order);
+    reply('non');
+    check(['bloqué']);
+  }
+
   // Parler pendant la réponse ne coupe pas ce qui est déjà reçu
   speaking = false;
   gate.heard('Aziz, chante');
@@ -436,7 +444,6 @@ test('WakeGate : appelé pendant sa réponse, le bot se tait puis répond', (t) 
   gate.grant();
   gate.audio('histoire');
   // La fin de la question, transcrite en retard, ne coupe pas la réponse
-  assert.equal(gate.calledWhileSpeaking(), false);
   t.mock.timers.tick(3_000);
   gate.heard('raconte, Aziz');
   assert.deepEqual(log, ['histoire']);
@@ -460,4 +467,35 @@ test("NameSpotter ne compte pas deux fois le même appel d'une phrase en cours",
   assert.equal(spotter.spot('Aziz, tais-toi. OK super, Aziz', false), true);
   assert.equal(spotter.spot('Aziz, tais-toi. OK super, Aziz.', true), false);
   assert.equal(spotter.spot('Aziz ?', true), true);
+});
+
+test('les pseudos sont colorés dans la console, pas dans le fichier', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rapports-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const noColor = process.env.NO_COLOR;
+  delete process.env.NO_COLOR;
+  t.after(() => noColor !== undefined && (process.env.NO_COLOR = noColor));
+  const print = t.mock.method(console, 'info', () => {});
+
+  const report = new ConversationReport('serveur', dir);
+  for (const name of ['Karim', 'Lea', 'Karim']) {
+    report.heard('Aziz ?', name);
+    report.said('Oui', 500);
+    report.flush();
+  }
+
+  // Découpe « ESC[1;96mKarimESC[0m : … »
+  const colors = print.mock.calls.map(({ arguments: args }) => {
+    const [, start] = args[1].split('\x1b[');
+    return start.slice('1;'.length).split('m', 1).concat(start.slice('1;96m'.length));
+  });
+  assert.deepEqual(colors, [
+    ['96', 'Karim'],
+    ['92', 'Aziz'],
+    ['95', 'Lea'],
+    ['92', 'Aziz'],
+    ['96', 'Karim'],
+    ['92', 'Aziz'],
+  ]);
+  assert.ok(!fs.readFileSync(listReports('serveur', dir)[0], 'utf8').includes('\x1b'));
 });

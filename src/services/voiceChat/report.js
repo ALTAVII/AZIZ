@@ -27,6 +27,11 @@ const day = (date) => date.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris
 const time = (date) => date.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' });
 const clean = (text) => text.replace(/\s+/g, ' ').trim();
 
+// Couleurs de la console (codes ANSI) ; NO_COLOR=1 les désactive
+const BOT_COLOR = 92; // vert
+const MEMBER_COLORS = [96, 95, 93, 94, 91, 36, 35, 33]; // cyan, magenta, jaune, bleu, rouge…
+const paint = (text, color) => (process.env.NO_COLOR ? text : `\x1b[1;${color}m${text}\x1b[0m`);
+
 class ConversationReport {
   /**
    * @param {string} guildId
@@ -36,6 +41,8 @@ class ConversationReport {
     const now = new Date();
     const startedAt = time(now).replace(':', 'h').replace(':', 'm');
     this.dir = path.join(dir, guildId);
+    /** @type {Map<string, number>} Couleur de chaque personne, dans l'ordre où elles parlent */
+    this.colors = new Map([['Aziz', BOT_COLOR]]);
     this.file = path.join(this.dir, `${day(now)}_${startedAt}.txt`);
     this.#reset();
   }
@@ -118,11 +125,11 @@ class ConversationReport {
     this.#reset();
     if (!reply && !called) return;
 
-    const lines = parts.map(({ name, text }) => `${name} : ${clean(text)}`).concat(notes);
+    const lines = parts.map(({ name, text }) => ({ name, text: clean(text) })).concat(notes);
     if (!reply && !obeyed) lines.push('⚠️ pas de réponse');
     if (reply) {
       const details = [parts.length > 0 && `${(delayMs / 1000).toFixed(1)} s`, cut && 'coupé'].filter(Boolean);
-      lines.push(`Aziz : ${clean(reply)}${details.length > 0 ? ` (${details.join(', ')})` : ''}`);
+      lines.push({ name: 'Aziz', text: `${clean(reply)}${details.length > 0 ? ` (${details.join(', ')})` : ''}` });
     }
     this.#write(lines);
   }
@@ -133,13 +140,23 @@ class ConversationReport {
     this.#write([`— ${text}`]);
   }
 
+  #colorOf(name) {
+    if (!this.colors.has(name)) this.colors.set(name, MEMBER_COLORS[(this.colors.size - 1) % MEMBER_COLORS.length]);
+    return this.colors.get(name);
+  }
+
+  /** @param {(string | { name: string, text: string })[]} lines */
   #write(lines) {
     // Aussi dans la console, pour suivre la discussion en direct
-    for (const line of lines) log.info(line);
+    for (const line of lines) {
+      log.info(line.name ? `${paint(line.name, this.#colorOf(line.name))} : ${line.text}` : line);
+    }
     const now = new Date();
     try {
       fs.mkdirSync(this.dir, { recursive: true });
-      const content = lines.map((line) => `${time(now)}  ${line}\n`).join('');
+      const content = lines
+        .map((line) => `${time(now)}  ${line.name ? `${line.name} : ${line.text}` : line}\n`)
+        .join('');
       fs.appendFileSync(this.file, content);
     } catch (err) {
       log.warn(`Écriture du rapport impossible : ${err.message}`);

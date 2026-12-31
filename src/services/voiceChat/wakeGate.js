@@ -11,7 +11,7 @@ const WAKE_ALL = new RegExp(WAKE.source, 'giu');
 const ONLY_WAKE = /^[^\p{L}]*(az+i[zs]e?|عزيز)[^\p{L}]*$/iu;
 
 // « Aziz, tais-toi » : appliqué ici, sans attendre que Gemini obéisse
-const HUSH = /^[^\p{L}]*(tais[- ]?toi|ta gueule|ferme[- ]la|chut|silence|stop)(?!\p{L})/iu;
+const HUSH = /^[^\p{L}]*(tais[- ]?toi|(ferme )?ta gueule|ferme ta bouche|ferme[- ]la|chut|silence|stop)(?!\p{L})/iu;
 
 // Temps laissé à Gemini pour répondre une fois le nom entendu
 const PASS_MS = 10_000;
@@ -96,7 +96,8 @@ class WakeGate {
     if (this.calledAlone && /\p{L}/u.test(text)) this.calledAlone = false;
 
     if (this.order !== null) this.order += separator + text;
-    const call = this.sentence.match(WAKE);
+    // Le dernier appel compte : « Aziz, c'est nul. Aziz, tais-toi »
+    const call = [...this.sentence.matchAll(WAKE_ALL)].at(-1);
     if (call) this.order = this.sentence.slice(call.index + call[0].length);
     if (this.order !== null && HUSH.test(this.order)) return this.#hush();
 
@@ -120,7 +121,7 @@ class WakeGate {
    * @returns {boolean} true si on l'appelle : il se tait, et la phrase doit être transmise à Gemini
    */
   calledWhileSpeaking() {
-    if (!this.handlers.isSpeaking() || Date.now() - this.answerStartedAt < SAME_CALL_MS) return false;
+    if (!this.handlers.isSpeaking()) return false;
     if (this.turn) this.turn.muted = true;
     this.sentence = '';
     this.handlers.onCut();
