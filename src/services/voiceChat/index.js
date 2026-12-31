@@ -17,6 +17,7 @@ const {
   GEMINI_LIVE_MODEL,
   GEMINI_VOICE,
   VOICE_REPORTS,
+  VOICE_SEARCH,
 } = require('../../config');
 const { createLogger } = require('../../logger');
 const { VoiceMixer, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = require('./audio');
@@ -65,6 +66,10 @@ const CALLER_MS = 8_000;
 const EARS_LATE_MS = 1_500;
 // Après un « Aziz » tout seul, « tais-toi » suffit
 const FOLLOW_UP_MS = 15_000;
+// Salut des personnes qui arrivent : après ce silence, et pas trop longtemps après leur arrivée
+const GREET_DELAY_MS = 1_000;
+const GREET_MAX_WAIT_MS = 20_000;
+const GREET_AGAIN_MS = 5 * 60_000;
 const SPEAKER_WAIT_MS = 400;
 // Voix gardées de côté pendant que le bot parle (15 s)
 const MAX_ASIDE_FRAMES = 375;
@@ -129,6 +134,12 @@ function describeBrothers(brothers) {
   ];
 }
 
+/** Quand chercher sur Google, et la date du jour, que Gemini ne connaît pas. */
+function searchRule() {
+  const today = new Date().toLocaleDateString('fr-FR', { dateStyle: 'full', timeZone: 'Europe/Paris' });
+  return `Nous sommes le ${today}. Tu peux chercher sur Google : fais-le quand on t'appelle pour te le demander, ou pour une question sur l'actualité, la météo, le sport, les prix, une personne, un youtubeur, un site ou un service que tu ne connais pas bien. Ne dis jamais que tu n'as pas Google. Donne juste l'essentiel en une ou deux phrases, avec ton accent, sans lire d'adresse de site. Ne cherche pas pour bavarder, ni quand on ne t'a pas appelé, et ne cherche jamais l'adresse ou la vie privée de quelqu'un. Si tu ne trouves rien, dis-le.`;
+}
+
 function buildInstructions(botName, brothers = []) {
   const today = new Date().toLocaleDateString('fr-FR', { dateStyle: 'full', timeZone: 'Europe/Paris' });
   return [
@@ -160,9 +171,10 @@ function buildInstructions(botName, brothers = []) {
     `Tu réponds seulement quand on t'appelle « ${WAKE_WORD} », comme on appellerait Jarvis : « ${WAKE_WORD}, est-ce que tu peux… ».`,
     `Cette règle vaut pour chaque phrase, une par une : t'avoir appelé juste avant ne compte plus. Sans « ${WAKE_WORD} » dans la phrase, reste totalement silencieux, même si on te répond, si on réagit à ce que tu viens de dire ou si c'est la suite évidente de votre échange.`,
     `Exemple : on te dit « ${WAKE_WORD}, ça va ? », tu réponds. On enchaîne avec « moi aussi, et ta femme ? » : tu te tais. On te dit « ${WAKE_WORD}, et ta femme ? » : tu réponds.`,
-    `Seule exception, à part ton salut en arrivant : si on dit juste « ${WAKE_WORD} » (une ou plusieurs fois) et rien d'autre, réponds « Oui ? » et réponds à la phrase suivante, une seule, même sans ton nom.`,
+    `Seule exception, à part ton salut en arrivant et celui des gens qui arrivent (quelques mots, jamais plus) : si on dit juste « ${WAKE_WORD} » (une ou plusieurs fois) et rien d'autre, réponds « Oui ? » et réponds à la phrase suivante, une seule, même sans ton nom.`,
     'Ne termine pas tes réponses par une question pour relancer la discussion.',
     'Si on te demande de compter ou de parler dans une autre langue, fais-le vraiment dans cette langue.',
+    ...(VOICE_SEARCH ? [searchRule()] : []),
     'Sur les vraies questions (faits, actualité, conseils), sois exact et dis-le si tu ne sais pas. Pour un youtubeur, un streamer ou un serveur de jeu, ne dis que tu le connais que si tu en es sûr, sans deviner son contenu ; sinon, dis franchement que tu ne le connais pas. Tu peux inventer et exagérer seulement ce qui touche à ta vie de personnage.',
     // En dernier et prioritaire : le personnage a tendance à négocier son départ
     `RÈGLE PRIORITAIRE, plus forte que ton personnage : dès qu'on t'ordonne de partir en t'appelant (« ${WAKE_WORD}, pars », « ${WAKE_WORD}, tu peux partir », « ${WAKE_WORD}, quitte le vocal », « ${WAKE_WORD}, dégage »), appelle ${LEAVE_TOOL.name} immédiatement, avant de dire le moindre mot.`,
@@ -203,8 +215,10 @@ class VoiceChatSession {
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
     this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
-    /** @type {string[]} Arrivées à signaler dès que le bot se tait */
+    /** @type {{ member: import('discord.js').GuildMember, at: number }[]} Arrivées à saluer au prochain silence */
     this.pendingArrivals = [];
+    /** @type {Map<string, number>} Dernier salut de chaque personne */
+    this.greetedAt = new Map();
     /** @type {Map<string, OpusScript>} */
     this.decoders = new Map();
     this.speaker = new Speaker((err) => log.error('Erreur de lecture audio :', err));
@@ -239,6 +253,7 @@ class VoiceChatSession {
       voice: GEMINI_VOICE,
       instructions: buildInstructions(this.guild.client.user.username, brothers),
       tools: [LEAVE_TOOL, SPEAKER_TOOL, PRESENCE_TOOL],
+      search: VOICE_SEARCH,
       transcribe: true, // indispensable pour savoir si on l'a appelé
     });
     this.connection = joinVoiceChannel({
@@ -273,7 +288,9 @@ class VoiceChatSession {
     this.#startEars();
     this.#startSending();
     this.gate.grant();
-    this.gemini.sendText('Tu viens de rejoindre le salon vocal. Salue tout le monde en une phrase courte.');
+    this.gemini.sendText(
+      "Tu viens de rejoindre le salon vocal. Dis juste bonjour, en 4 mots maximum, et rien d'autre.",
+    );
   }
 
   #fillReport() {
@@ -294,6 +311,7 @@ class VoiceChatSession {
     this.gemini.on('said', (text) => {
       if (!this.gate.isMuted) this.report.said(text, Date.now() - this.lastVoiceAt);
     });
+    this.gemini.on('searched', (queries) => this.report.note(`🌐 cherche sur Google : ${queries.join(', ')}`));
     this.gemini.on('turnComplete', () => this.report.replyDone());
     this.gemini.on('interrupted', () => this.report.replyDone());
     this.gemini.on('reconnected', () => this.report.event('Connexion à Gemini rétablie après une coupure'));
@@ -443,10 +461,32 @@ class VoiceChatSession {
     this.gemini.sendContext(`${INFO_TAG} Personne qui parle maintenant : ${introduce(member)}.`);
   }
 
-  /** Prévient Gemini de l'arrivée d'un frère du bot. */
+  /** Quelqu'un arrive dans le salon : le bot le saluera au prochain silence. */
   memberJoined(member) {
-    if (!member || !BROTHER_IDS.includes(member.id)) return;
-    this.pendingArrivals.push(`${INFO_TAG} Vient d'arriver dans le salon : ${introduce(member)}.`);
+    if (!member || member.user.bot) return;
+    const now = Date.now();
+    // Quelqu'un qui se reconnecte n'est pas salué à chaque fois
+    if (now - (this.greetedAt.get(member.id) ?? -Infinity) < GREET_AGAIN_MS) return;
+    this.greetedAt.set(member.id, now);
+    this.pendingArrivals.push({ member, at: now });
+  }
+
+  #greetArrivals(now) {
+    if (this.pendingArrivals.length === 0) return;
+    // Trop tard, ou déjà reparti : un salut tomberait à côté
+    this.pendingArrivals = this.pendingArrivals.filter(
+      ({ member, at }) => now - at < GREET_MAX_WAIT_MS && member.voice.channelId === this.channelId,
+    );
+    // Laisse le temps à la personne d'entendre le salon, et ne coupe ni une phrase ni une réponse
+    const ready = this.pendingArrivals.length > 0 && now - this.pendingArrivals.at(-1).at >= GREET_DELAY_MS;
+    if (!ready || now - this.lastVoiceAt < GREET_DELAY_MS || this.gate.isBusy || this.calling) return;
+
+    const names = this.pendingArrivals.splice(0).map(({ member }) => introduce(member));
+    this.report?.event(`👋 salue ${names.join(', ')}`);
+    this.gate.grant();
+    this.gemini.sendText(
+      `${INFO_TAG} Vient d'arriver dans le salon : ${names.join(', ')}. Salue par son pseudo, en 5 mots maximum, et rien d'autre.`,
+    );
   }
 
   #startSending() {
@@ -520,7 +560,7 @@ class VoiceChatSession {
       }
 
       if (this.speaker.isSpeaking) this.lastActivityAt = now;
-      else for (const info of this.pendingArrivals.splice(0)) this.gemini.sendContext(info);
+      else this.#greetArrivals(now);
       if (now - lastSentAt >= KEEPALIVE_MS) {
         this.gemini.sendAudio(SILENCE);
         this.gemini.endAudio();

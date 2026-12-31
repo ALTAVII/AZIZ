@@ -83,6 +83,11 @@ class WakeGate {
     this.turnStartedAt = 0;
   }
 
+  /** Une réponse est attendue ou en préparation. */
+  get isBusy() {
+    return Date.now() < this.passUntil || this.isAnswering;
+  }
+
   /** Gemini est en train de préparer une réponse. */
   get isAnswering() {
     return Boolean(this.turn && !this.turn.done);

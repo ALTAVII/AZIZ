@@ -107,6 +107,7 @@ class ConversationReport {
   replyBlocked() {
     this.reply = '';
     this.delayMs = null;
+    this.notes = [];
     // Garde seulement un appel arrivé entre-temps
     if (!this.heardParts.some(({ text }) => WAKE.test(text))) this.heardParts = [];
     this.#flushIn(NO_REPLY_MS);

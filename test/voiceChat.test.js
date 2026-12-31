@@ -530,6 +530,33 @@ test('le rapport oublie une réponse jamais jouée', (t) => {
   assert.doesNotMatch(content, /bavardage/);
 });
 
+test('la recherche Google est déclarée avec les actions, et signalée quand elle sert', async () => {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(server, 'listening');
+  const setups = [];
+  server.on('connection', (socket) =>
+    socket.on('message', (data) => {
+      setups.push(JSON.parse(data).setup);
+      socket.send(JSON.stringify({ setupComplete: {} }));
+      socket.send(JSON.stringify({ serverContent: { groundingMetadata: { webSearchQueries: ['YourHost avis'] } } }));
+    }),
+  );
+  const options = { apiKey: 'x', model: 'm', voice: 'v', instructions: 'i', tools: [{ name: 'action' }] };
+  const endpoint = `ws://127.0.0.1:${server.address().port}`;
+  const client = new GeminiLive({ ...options, search: true, endpoint });
+  const searched = once(client, 'searched');
+  await client.connect();
+  assert.deepEqual((await searched)[0], ['YourHost avis']);
+  assert.deepEqual(setups[0].tools, [{ functionDeclarations: [{ name: 'action' }] }, { googleSearch: {} }]);
+
+  const without = new GeminiLive({ ...options, endpoint });
+  await without.connect();
+  assert.deepEqual(setups[1].tools, [{ functionDeclarations: [{ name: 'action' }] }]);
+  client.close();
+  without.close();
+  server.close();
+});
+
 test('orderAfterName donne la suite du dernier appel', () => {
   assert.equal(orderAfterName('oh là là'), null);
   assert.equal(orderAfterName('Aziz, Aziz, tais-toi'), ', tais-toi');

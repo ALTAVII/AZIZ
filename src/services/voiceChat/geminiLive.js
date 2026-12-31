@@ -5,6 +5,7 @@
 // Événements émis :
 //   'audio' (Buffer PCM 24 kHz mono), 'interrupted', 'turnComplete',
 //   'heard' et 'said' (transcriptions, si `transcribe` est activé), 'interim' (transcription provisoire),
+//   'searched' (recherches Google faites pour la réponse),
 //   'toolCall' ({ id, name, args }, à qui répondre avec sendToolResponse),
 //   'reconnected' (connexion rétablie), 'closed' (connexion perdue définitivement)
 // ============================================================
@@ -23,7 +24,7 @@ const STABLE_AFTER_MS = 30_000;
 
 class GeminiLive extends EventEmitter {
   /**
-   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], transcribe?: boolean, setup?: object, endpoint?: string, retryDelayMs?: number }} options
+   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], search?: boolean, transcribe?: boolean, setup?: object, endpoint?: string, retryDelayMs?: number }} options
    */
   constructor({
     apiKey,
@@ -31,13 +32,14 @@ class GeminiLive extends EventEmitter {
     voice,
     instructions,
     tools = [],
+    search = false, // recherche Google
     transcribe = false,
     setup = null, // remplace toute la configuration de conversation
     endpoint = ENDPOINT,
     retryDelayMs = 1000,
   }) {
     super();
-    this.options = { apiKey, model, voice, instructions, tools, transcribe, setup, endpoint, retryDelayMs };
+    this.options = { apiKey, model, voice, instructions, tools, search, transcribe, setup, endpoint, retryDelayMs };
     this.socket = null;
     this.pendingSocket = null;
     this.resumeHandle = null;
@@ -60,7 +62,11 @@ class GeminiLive extends EventEmitter {
   }
 
   #setupMessage() {
-    const { model, voice, instructions, tools, transcribe, setup } = this.options;
+    const { model, voice, instructions, tools, search, transcribe, setup } = this.options;
+    const allTools = [
+      ...(tools.length > 0 ? [{ functionDeclarations: tools }] : []),
+      ...(search ? [{ googleSearch: {} }] : []),
+    ];
     if (setup) return { setup: { model: `models/${model}`, ...setup } };
     return {
       setup: {
@@ -73,7 +79,7 @@ class GeminiLive extends EventEmitter {
           },
         },
         systemInstruction: { parts: [{ text: instructions }] },
-        ...(tools.length > 0 && { tools: [{ functionDeclarations: tools }] }),
+        ...(allTools.length > 0 && { tools: allTools }),
         ...(transcribe && { inputAudioTranscription: {}, outputAudioTranscription: {} }),
         // Sans compression, une session audio est coupée au bout de 15 minutes
         contextWindowCompression: { slidingWindow: {} },
@@ -145,6 +151,8 @@ class GeminiLive extends EventEmitter {
       if (content.interimInputTranscription?.text) this.emit('interim', content.interimInputTranscription.text);
       if (content.inputTranscription?.text) this.emit('heard', content.inputTranscription.text);
       if (content.outputTranscription?.text) this.emit('said', content.outputTranscription.text);
+      const queries = content.groundingMetadata?.webSearchQueries ?? [];
+      if (queries.length > 0) this.emit('searched', queries);
       if (content.interrupted) this.emit('interrupted');
       for (const part of content.modelTurn?.parts ?? []) {
         if (part.inlineData?.data) this.emit('audio', Buffer.from(part.inlineData.data, 'base64'));
