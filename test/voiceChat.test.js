@@ -15,7 +15,7 @@ const {
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
-const { WakeGate } = require('../src/services/voiceChat/wakeGate');
+const { WakeGate, NameSpotter } = require('../src/services/voiceChat/wakeGate');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -421,7 +421,8 @@ test('SpeakerTracker ignore un bref bruit de micro et suit le changement de pers
   assert.equal(speakers.main(10), null);
 });
 
-test('WakeGate : appelé pendant sa réponse, le bot se tait puis répond', () => {
+test('WakeGate : appelé pendant sa réponse, le bot se tait puis répond', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   const log = [];
   let speaking = true;
   const gate = new WakeGate({
@@ -430,17 +431,33 @@ test('WakeGate : appelé pendant sa réponse, le bot se tait puis répond', () =
     onCut: () => log.push('coupé'),
     onBlocked: () => log.push('bloqué'),
     isSpeaking: () => speaking,
+    hasEars: () => true,
   });
   gate.grant();
   gate.audio('histoire');
-  assert.equal(gate.overheard('il est trop drôle'), false);
-  assert.equal(gate.overheard('Aziz, quelle'), true);
+  // La fin de la question, transcrite en retard, ne coupe pas la réponse
+  assert.equal(gate.calledWhileSpeaking(), false);
+  t.mock.timers.tick(3_000);
+  gate.heard('raconte, Aziz');
+  assert.deepEqual(log, ['histoire']);
+  assert.equal(gate.calledWhileSpeaking(), true);
+  assert.equal(gate.isMuted, true);
   speaking = false;
-  assert.equal(gate.overheard('Aziz, quelle heure'), false);
+  assert.equal(gate.calledWhileSpeaking(), false);
   gate.audio('suite jetée');
   gate.end();
   gate.heard('Aziz, quelle heure est-il ?');
   gate.audio('midi');
   gate.end();
   assert.deepEqual(log, ['histoire', 'coupé', 'midi', 'fin']);
+});
+
+test("NameSpotter ne compte pas deux fois le même appel d'une phrase en cours", () => {
+  const spotter = new NameSpotter();
+  assert.equal(spotter.spot('Azi', false), false);
+  assert.equal(spotter.spot('Aziz, tais', false), true);
+  assert.equal(spotter.spot('Aziz, tais-toi. OK super', false), false);
+  assert.equal(spotter.spot('Aziz, tais-toi. OK super, Aziz', false), true);
+  assert.equal(spotter.spot('Aziz, tais-toi. OK super, Aziz.', true), false);
+  assert.equal(spotter.spot('Aziz ?', true), true);
 });

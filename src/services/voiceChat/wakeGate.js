@@ -7,6 +7,7 @@
 // ============================================================
 
 const WAKE = /(?<!\p{L})(az+i[zs]e?|عزيز)(?!\p{L})/iu;
+const WAKE_ALL = new RegExp(WAKE.source, 'giu');
 const ONLY_WAKE = /^[^\p{L}]*(az+i[zs]e?|عزيز)[^\p{L}]*$/iu;
 
 // « Aziz, tais-toi » : appliqué ici, sans attendre que Gemini obéisse
@@ -23,6 +24,28 @@ const NEW_SENTENCE_MS = 3_000;
 // Le nom entendu juste après le début d'une réponse appartient encore à la question
 const SAME_CALL_MS = 1_500;
 
+/**
+ * Repère un nouvel appel dans une transcription provisoire, renvoyée en entier à chaque mise à jour :
+ * un « Aziz » déjà vu dans la phrase en cours ne compte pas une deuxième fois.
+ */
+class NameSpotter {
+  constructor() {
+    this.seen = 0;
+  }
+
+  /**
+   * @param {string} text Phrase en cours, depuis son début
+   * @param {boolean} final La phrase est terminée : la suivante repart de zéro
+   * @returns {boolean} true si le nom vient d'être dit
+   */
+  spot(text, final) {
+    const count = text.match(WAKE_ALL)?.length ?? 0;
+    const isNew = count > this.seen;
+    this.seen = final ? 0 : Math.max(this.seen, count);
+    return isNew;
+  }
+}
+
 class WakeGate {
   /**
    * @param {object} handlers
@@ -31,6 +54,7 @@ class WakeGate {
    * @param {() => void} handlers.onCut Le bot doit se taire
    * @param {() => void} handlers.onBlocked Réponse jetée
    * @param {() => boolean} handlers.isSpeaking Le bot est en train de parler dans le salon
+   * @param {() => boolean} [handlers.hasEars] La deuxième oreille écoute pendant que le bot parle
    */
   constructor(handlers) {
     this.handlers = handlers;
@@ -40,8 +64,14 @@ class WakeGate {
     this.lastHeardAt = 0;
     this.passUntil = 0;
     this.calledAlone = false;
-    /** @type {{ allowed: boolean, muted: boolean, done: boolean, alone: boolean, held: Buffer[], startedAt: number } | null} */
+    /** @type {{ allowed: boolean, muted: boolean, done: boolean, alone: boolean, held: Buffer[] } | null} */
     this.turn = null;
+    this.answerStartedAt = 0;
+  }
+
+  /** La réponse en cours de génération ne sera pas entendue. */
+  get isMuted() {
+    return Boolean(this.turn?.muted);
   }
 
   /** Autorise la prochaine réponse sans attendre le nom (salut d'arrivée, au revoir…). */
@@ -75,9 +105,9 @@ class WakeGate {
     this.sentence = '';
 
     if (this.turn && !this.turn.allowed && !this.turn.muted) return this.#release();
-    const answering = this.turn && !this.turn.muted && now - this.turn.startedAt < SAME_CALL_MS;
-    if (answering) return;
     if (this.handlers.isSpeaking()) {
+      // Gemini n'entend rien pendant que le bot parle : c'est la question d'avant, transcrite en retard
+      if (this.handlers.hasEars?.() || now - this.answerStartedAt < SAME_CALL_MS) return;
       // On l'appelle pendant qu'il parle : il s'arrête pour écouter
       if (this.turn) this.turn.muted = true;
       this.handlers.onCut();
@@ -86,11 +116,11 @@ class WakeGate {
   }
 
   /**
-   * Transcription de ce qui est dit pendant que le bot parle (Gemini, lui, ne l'entend pas).
+   * On vient de dire le nom du bot, entendu par la deuxième oreille.
    * @returns {boolean} true si on l'appelle : il se tait, et la phrase doit être transmise à Gemini
    */
-  overheard(text) {
-    if (!WAKE.test(text) || !this.handlers.isSpeaking()) return false;
+  calledWhileSpeaking() {
+    if (!this.handlers.isSpeaking() || Date.now() - this.answerStartedAt < SAME_CALL_MS) return false;
     if (this.turn) this.turn.muted = true;
     this.sentence = '';
     this.handlers.onCut();
@@ -118,12 +148,13 @@ class WakeGate {
   #startTurn() {
     this.#dropHeld();
     const now = Date.now();
-    this.turn = { allowed: now < this.passUntil, muted: false, done: false, alone: false, held: [], startedAt: now };
+    this.turn = { allowed: now < this.passUntil, muted: false, done: false, alone: false, held: [] };
     if (this.turn.allowed) this.#consumePass();
   }
 
   #consumePass() {
     this.passUntil = 0;
+    this.answerStartedAt = Date.now();
     this.turn.alone = this.calledAlone;
     this.calledAlone = false;
   }
@@ -170,4 +201,4 @@ class WakeGate {
   }
 }
 
-module.exports = { WakeGate, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };
+module.exports = { WakeGate, NameSpotter, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };
