@@ -54,6 +54,7 @@ class ConversationReport {
     /** @type {string[]} */
     this.notes = [];
     this.reply = '';
+    this.earText = '';
     this.cut = false;
     this.delayMs = null;
   }
@@ -79,8 +80,10 @@ class ConversationReport {
    * Morceau de transcription de la réponse du bot.
    * @param {string} text
    * @param {number} delayMs Temps écoulé depuis la dernière voix entendue
+   * @param {string} [earText] Ce que l'oreille de la personne a compris, et qui l'a fait répondre
    */
-  said(text, delayMs) {
+  said(text, delayMs, earText = '') {
+    this.earText ||= earText;
     clearTimeout(this.timer);
     this.delayMs ??= delayMs;
     this.reply += text;
@@ -126,7 +129,7 @@ class ConversationReport {
    * @param {boolean} [obeyed] Le bot a obéi au lieu de répondre
    */
   flush(obeyed = false) {
-    const { reply, cut, delayMs, heardParts, notes } = this;
+    const { reply, cut, delayMs, heardParts, notes, earText } = this;
     const called = heardParts.some(({ text }) => WAKE.test(text));
     // Seules les phrases où on l'appelle le concernent, et celle qui suit un « Aziz » tout seul
     const parts = called
@@ -136,6 +139,9 @@ class ConversationReport {
     if (!reply && !called) return;
 
     const lines = parts.map(({ name, text }) => ({ name, text: clean(text) })).concat(notes);
+    // Les deux transcriptions diffèrent : montre celle qui a compté
+    if (!called && parts.length > 0 && WAKE.test(earText))
+      lines.push(`👂 son oreille a compris : « ${clean(earText)} »`);
     if (!reply && !obeyed) lines.push('⚠️ pas de réponse');
     if (reply) {
       const details = [parts.length > 0 && `${(delayMs / 1000).toFixed(1)} s`, cut && 'coupé'].filter(Boolean);

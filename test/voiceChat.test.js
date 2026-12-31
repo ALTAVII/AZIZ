@@ -17,7 +17,7 @@ const { buildInstructions, findBrothers } = require('../src/services/voiceChat')
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
 const { EventEmitter } = require('node:events');
 const { Ears } = require('../src/services/voiceChat/ears');
-const { WakeGate, NameSpotter, orderAfterName, isHush } = require('../src/services/voiceChat/wakeGate');
+const { WakeGate, NameSpotter, orderAfterName, isHush, isHushAndLeave } = require('../src/services/voiceChat/wakeGate');
 const { Phrases } = require('../src/services/voiceChat/phrases');
 const { parseVoiceRequest, wantsReport } = require('../src/events/voiceChat');
 
@@ -626,6 +626,25 @@ test('Phrases garde le début de la phrase de chacun, sans mélanger ni répéte
     phrases.take('theo', now).map((f) => f[0]),
     [5, 6],
   );
+});
+
+test('« ferme ta gueule et casse-toi » est un ordre de partir', () => {
+  for (const text of ['Bon Aziz, ferme ta gueule et casse-toi.', 'Aziz tais-toi, dégage', 'Aziz, ta gueule et va-t’en'])
+    assert.equal(isHushAndLeave(text), true, text);
+  for (const text of [
+    'Aziz, tais-toi',
+    'Aziz, tais-toi et reste',
+    'Aziz, casse-toi',
+    'tais-toi et pars',
+    'Aziz, tais-toi et partage',
+  ])
+    assert.equal(isHushAndLeave(text), false, text);
+});
+
+test('le patron est présenté dans les consignes, seulement sur son serveur', () => {
+  const rules = buildInstructions('Aziz', [], { id: '1', displayName: 'Thomas' });
+  assert.match(rules, /Ton patron.*« Thomas »/);
+  assert.doesNotMatch(buildInstructions('Aziz'), /Ton patron/);
 });
 
 test('orderAfterName donne la suite du dernier appel', () => {

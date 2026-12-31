@@ -65,6 +65,17 @@ function orderAfterName(sentence) {
 /** Lui dit-on de se taire dans cette phrase ? */
 const isHush = (sentence) => HUSH.test(orderAfterName(sentence) ?? '') || HUSH_BEFORE.test(sentence);
 
+// « Aziz, ferme ta gueule et casse-toi » : il doit partir, pas seulement se taire
+const HUSH_AND_LEAVE =
+  /^(?:[^\p{L}]|et|puis)*(casse[- ]toi|barre[- ]toi|tire[- ]toi|d[ée]gage|pars|va[- ]t['’ ]?en|quitte)(?!\p{L})/iu;
+
+/** Après lui avoir dit de se taire, lui ordonne-t-on aussi de partir ? */
+function isHushAndLeave(sentence) {
+  const order = orderAfterName(sentence) ?? '';
+  const hush = order.match(HUSH);
+  return Boolean(hush) && HUSH_AND_LEAVE.test(order.slice(hush[0].length));
+}
+
 class WakeGate {
   /**
    * @param {object} handlers
@@ -262,4 +273,14 @@ class WakeGate {
   }
 }
 
-module.exports = { WakeGate, NameSpotter, orderAfterName, isHush, HUSH, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };
+module.exports = {
+  WakeGate,
+  NameSpotter,
+  orderAfterName,
+  isHush,
+  isHushAndLeave,
+  HUSH,
+  WAKE,
+  ONLY_WAKE,
+  NEW_SENTENCE_MS,
+};
