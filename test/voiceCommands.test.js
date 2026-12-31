@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits, PermissionsBitField } = require('discord.js');
+const { NEVER_DISCONNECT_IDS } = require('../src/config');
 const { loadCommands } = require('../src/commands');
 const { VoiceCommands, VOICE_COMMANDS, matchMembers } = require('../src/services/voiceChat/commands');
 
@@ -105,6 +106,22 @@ test('une même phrase ne lance pas deux fois la commande, et les options sont v
   say('2', 'aziz, avatar de alta');
   assert.ok((await order({ commande: 'avatar', utilisateur: 'alta' })).resultat);
   assert.equal(calls.at(-1), 'écrit 1 embed');
+});
+
+test("un membre protégé n'est jamais sorti du vocal, même par un admin", async () => {
+  const { calls, say, order, members } = setup();
+  members[1].id = NEVER_DISCONNECT_IDS[0];
+  for (const [commande, text] of [
+    ['deconnecter', 'aziz, deconnecte thomas'],
+    ['timeout', 'aziz, timeout thomas'],
+    ['kick', 'aziz, kick thomas'],
+  ]) {
+    say('1', text);
+    assert.ok((await order({ commande, utilisateur: 'thomas', minutes: 5 })).refus, commande);
+  }
+  assert.deepEqual(calls, []);
+  say('1', 'aziz, deconnecte nawfel');
+  assert.ok((await order({ commande: 'deconnecter', utilisateur: 'nawfel' })).resultat);
 });
 
 test('les commandes vocales existent toutes', () => {

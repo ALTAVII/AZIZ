@@ -31,6 +31,8 @@ module.exports = {
   VOICE_REPORTS: process.env.VOICE_REPORTS !== 'off',
   // Membres que le bot considère comme ses vrais frères en vocal
   BROTHER_IDS: ['1096425934011244554', '741417135879749802'],
+  // Membres que le bot ne sort jamais du vocal sur un ordre à la voix, même donné par un admin
+  NEVER_DISCONNECT_IDS: ['294158987144986624'],
 
   // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',

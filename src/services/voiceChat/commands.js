@@ -10,6 +10,7 @@
 // ============================================================
 
 const { PermissionFlagsBits } = require('discord.js');
+const { NEVER_DISCONNECT_IDS } = require('../../config');
 const { createLogger } = require('../../logger');
 const { canUse } = require('../../utils/permissions');
 
@@ -38,6 +39,7 @@ const disconnect = {
 
 /**
  * `words` : ce que la personne doit avoir dit (sans accents) ; `target` : où chercher la personne visée ;
+ * `removes` : la personne visée se retrouve hors du vocal ;
  * `minutes` / `text` : option de la commande slash à remplir.
  */
 const VOICE_COMMANDS = {
@@ -58,6 +60,7 @@ const VOICE_COMMANDS = {
   },
   deconnecter: {
     command: disconnect,
+    removes: true,
     help: "sortir quelqu'un du salon vocal, il reste sur le serveur (utilisateur). C'est le choix par défaut pour « vire-le »",
     target: 'voice',
     words: /deco|vocal|vir|eject|degag|sor[st]|kick|expuls|dehors/,
@@ -66,6 +69,7 @@ const VOICE_COMMANDS = {
     help: "exclure temporairement quelqu'un (utilisateur, minutes, texte : la raison si on la donne)",
     target: 'voice',
     minutes: 'duree',
+    removes: true, // Discord sort du vocal une personne exclue
     text: 'raison',
     textOptional: true,
     words: /time|exclu|isol|puni|bloqu|sanction/,
@@ -87,6 +91,7 @@ const VOICE_COMMANDS = {
     text: 'raison',
     textOptional: true,
     confirm: true,
+    removes: true,
     words: /kick|serveur/,
   },
 };
@@ -214,6 +219,14 @@ class VoiceCommands {
         return this.#fail(`${reason} à « ${args.utilisateur ?? '?'} ». Dans le salon : ${names}.`, args.commande);
       }
       [target] = found;
+      if (spec.removes && NEVER_DISCONNECT_IDS.includes(target.id)) {
+        return {
+          response: {
+            refus: `${target.displayName} est intouchable : tu ne le fais jamais sortir du vocal. Refuse, avec humour.`,
+          },
+          note: `🛡️ ${args.commande} refusé : ${target.displayName} est protégé`,
+        };
+      }
     }
     if (spec.minutes && !(Number.isInteger(args.minutes) && args.minutes >= 1 && args.minutes <= WEEK_MINUTES)) {
       return this.#fail('Il faut une durée, entre 1 minute et 7 jours.', args.commande);
