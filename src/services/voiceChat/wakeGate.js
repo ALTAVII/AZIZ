@@ -14,6 +14,10 @@ const ONLY_WAKE = /^[^\p{L}]*((az+i[zs]e?|عزيز)[^\p{L}]*)+$/iu;
 // « Aziz, tais-toi » : appliqué ici, sans attendre que Gemini obéisse
 const HUSH = /^[^\p{L}]*(tais[- ]?toi|(ferme )?ta gueule|ferme ta bouche|ferme[- ]la|chut|silence|stop)(?!\p{L})/iu;
 
+// « Ferme ta gueule, Aziz » : le nom peut aussi venir après, à la fin de la phrase
+const HUSH_BEFORE =
+  /(?<!\p{L})(tais[- ]?toi|(ferme )?ta gueule|ferme ta bouche|ferme[- ]la|chut|silence|stop)[^\p{L}]*(az+i[zs]e?|عزيز)[^\p{L}]*$/iu;
+
 // Temps laissé à Gemini pour répondre une fois le nom entendu
 const PASS_MS = 10_000;
 // Après un « Aziz » tout seul (« Oui ? »), la phrase suivante n'a pas besoin du nom
@@ -58,6 +62,9 @@ function orderAfterName(sentence) {
   return call ? sentence.slice(call.index + call[0].length) : null;
 }
 
+/** Lui dit-on de se taire dans cette phrase ? */
+const isHush = (sentence) => HUSH.test(orderAfterName(sentence) ?? '') || HUSH_BEFORE.test(sentence);
+
 class WakeGate {
   /**
    * @param {object} handlers
@@ -65,9 +72,10 @@ class WakeGate {
    * @param {() => void} handlers.onEnd Fin d'une réponse autorisée
    * @param {() => void} handlers.onCut Le bot doit se taire
    * @param {() => void} handlers.onBlocked Réponse jetée
+   * @param {() => void} [handlers.onHush] « Tais-toi » repéré dans la transcription de Gemini
    * @param {() => void} [handlers.onStale] Réponse à du bavardage jetée, car on vient de l'appeler
    * @param {() => boolean} handlers.isSpeaking Le bot est en train de parler dans le salon
-   * @param {() => boolean} [handlers.hasEars] La personne qui parle est écoutée à part pendant que le bot parle
+   * @param {() => boolean} [handlers.hasEars] Gemini n'a entendu que la personne qui l'a appelé, déjà reconnue par son oreille
    */
   constructor(handlers) {
     this.handlers = handlers;
@@ -98,6 +106,11 @@ class WakeGate {
     return Boolean(this.turn?.muted && !this.turn.done);
   }
 
+  /** Une réponse autorisée est en cours. */
+  get isReplying() {
+    return Boolean(this.turn?.allowed && !this.turn.muted && !this.turn.done);
+  }
+
   /** Autorise la prochaine réponse sans attendre le nom (salut d'arrivée, au revoir…). */
   grant(ms = PASS_MS) {
     this.passUntil = Date.now() + ms;
@@ -123,7 +136,11 @@ class WakeGate {
     // Le dernier appel compte : « Aziz, c'est nul. Aziz, tais-toi »
     const call = [...this.sentence.matchAll(WAKE_ALL)].at(-1);
     if (call) this.order = this.sentence.slice(call.index + call[0].length);
-    if (this.order !== null && HUSH.test(this.order)) return this.hush();
+    if ((this.order !== null && HUSH.test(this.order)) || HUSH_BEFORE.test(this.sentence)) {
+      this.hush();
+      this.handlers.onHush?.();
+      return;
+    }
 
     if (!call) return;
     this.calledAlone = ONLY_WAKE.test(this.sentence);
@@ -245,4 +262,4 @@ class WakeGate {
   }
 }
 
-module.exports = { WakeGate, NameSpotter, orderAfterName, HUSH, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };
+module.exports = { WakeGate, NameSpotter, orderAfterName, isHush, HUSH, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };

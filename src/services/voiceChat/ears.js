@@ -1,8 +1,8 @@
 // ============================================================
 // ears.js — Une oreille (transcription) par personne, pour savoir QUI dit « Aziz »
 //
-// Gemini reçoit toutes les voix mélangées : impossible d'y retrouver qui l'a appelé.
-// Ici, chaque voix est transcrite à part, y compris pendant que le bot parle.
+// Chaque voix est transcrite à part, y compris pendant que le bot parle : seule celle de la
+// personne qui l'appelle est ensuite transmise à Gemini (voir phrases.js).
 // ============================================================
 
 const { EventEmitter } = require('events');
@@ -93,7 +93,6 @@ class Ears extends EventEmitter {
       waiting: [],
       openedAt: now,
       lastVoiceAt: now,
-
       talking: false,
     };
     this.ears.set(userId, ear);

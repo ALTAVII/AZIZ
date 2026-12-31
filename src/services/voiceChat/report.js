@@ -75,12 +75,6 @@ class ConversationReport {
     if (!this.reply) this.#flushIn(NO_REPLY_MS);
   }
 
-  /** On sait maintenant qui a dit « Aziz » : corrige la phrase déjà notée. */
-  calledBy(name) {
-    const last = this.heardParts.at(-1);
-    if (last && WAKE.test(last.text) && Date.now() - this.lastHeardAt < NEW_SENTENCE_MS) last.name = name;
-  }
-
   /**
    * Morceau de transcription de la réponse du bot.
    * @param {string} text

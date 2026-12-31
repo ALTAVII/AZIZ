@@ -16,7 +16,21 @@ const PREBUFFER_MAX_TICKS = 2;
 // Au-delà d'une seconde de retard, on jette le plus ancien
 const MAX_BUFFER_BYTES = INPUT_RATE * 2;
 
-/** Mélange les voix de plusieurs personnes en un seul flux 16 kHz mono. */
+/**
+ * Mélange plusieurs voix d'une même trame.
+ * @param {Buffer[]} frames
+ */
+function mixFrames(frames) {
+  const mixed = Buffer.alloc(FRAME_BYTES);
+  for (let i = 0; i < FRAME_BYTES; i += 2) {
+    let sum = 0;
+    for (const frame of frames) sum += frame.readInt16LE(i);
+    mixed.writeInt16LE(Math.max(-32768, Math.min(32767, sum)), i);
+  }
+  return mixed;
+}
+
+/** Lit au même rythme les voix de plusieurs personnes, séparées et mélangées. */
 class VoiceMixer {
   constructor() {
     /** @type {Map<string, { data: Buffer, playing: boolean, waited: number }>} */
@@ -49,7 +63,6 @@ class VoiceMixer {
    * @returns {Buffer | null} null si personne ne parle
    */
   nextFrame() {
-    const sum = new Int32Array(FRAME_BYTES / 2);
     this.speakers = [];
     this.levels = new Map();
     this.frames = new Map();
@@ -64,11 +77,7 @@ class VoiceMixer {
       const chunk = voice.data.subarray(0, FRAME_BYTES);
       voice.data = voice.data.subarray(chunk.length);
       let volume = 0;
-      for (let i = 0; i + 1 < chunk.length; i += 2) {
-        const sample = chunk.readInt16LE(i);
-        sum[i / 2] += sample;
-        volume += Math.abs(sample);
-      }
+      for (let i = 0; i + 1 < chunk.length; i += 2) volume += Math.abs(chunk.readInt16LE(i));
       this.speakers.push(userId);
       this.frames.set(userId, Buffer.concat([chunk], FRAME_BYTES));
       this.levels.set(userId, volume / (FRAME_BYTES / 2));
@@ -76,11 +85,7 @@ class VoiceMixer {
       if (voice.data.length === 0) this.voices.delete(userId);
     }
 
-    if (this.speakers.length === 0) return null;
-
-    const frame = Buffer.alloc(FRAME_BYTES);
-    sum.forEach((sample, i) => frame.writeInt16LE(Math.max(-32768, Math.min(32767, sample)), i * 2));
-    return frame;
+    return this.speakers.length > 0 ? mixFrames([...this.frames.values()]) : null;
   }
 }
 
@@ -188,4 +193,4 @@ class OutputResampler {
   }
 }
 
-module.exports = { VoiceMixer, NoiseFilter, SpeakerTracker, OutputResampler, FRAME_MS, FRAME_BYTES };
+module.exports = { VoiceMixer, mixFrames, NoiseFilter, SpeakerTracker, OutputResampler, FRAME_MS, FRAME_BYTES };

@@ -1,7 +1,7 @@
 // ============================================================
 // voiceChat — Discussion vocale avec le bot (« @Aziz viens »)
 //
-//   voix des membres → Opus → PCM 16 kHz → mixage → Gemini Live
+//   voix des membres → Opus → PCM 16 kHz → seulement celle qui dit « Aziz » → Gemini Live
 //   Gemini Live → PCM 24 kHz → 48 kHz stéréo → salon vocal
 //
 // Une seule discussion par serveur. L'audio n'est jamais enregistré ; les échanges avec le
@@ -20,13 +20,14 @@ const {
   VOICE_SEARCH,
 } = require('../../config');
 const { createLogger } = require('../../logger');
-const { VoiceMixer, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = require('./audio');
+const { VoiceMixer, mixFrames, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
 const { VoiceCommands, COMMAND_TOOL, CONFIRM_TOOL, simplify } = require('./commands');
 const { Ears } = require('./ears');
-const { WakeGate, orderAfterName, HUSH, WAKE, ONLY_WAKE } = require('./wakeGate');
+const { Phrases, PHRASE_END_MS } = require('./phrases');
+const { WakeGate, orderAfterName, isHush, HUSH, WAKE, ONLY_WAKE } = require('./wakeGate');
 
 const log = createLogger('vocal');
 
@@ -63,21 +64,20 @@ const SPEAKER_TOOL = {
 const MIN_ANNOUNCE_FRAMES = 10;
 // Celui qui a dit « Aziz » reste la personne qui parle pendant ce temps, même si d'autres micros s'activent
 const CALLER_MS = 8_000;
-// Les oreilles peuvent transcrire « Aziz » un peu après Gemini
+// Les oreilles peuvent transcrire la fin d'une phrase un peu après Gemini
 const EARS_LATE_MS = 1_500;
-// Une phrase peut donner plusieurs ordres (« rends Thomas et Nawfel muets »), mais d'un coup
-const ORDER_REUSE_MS = 2_000;
 // Après un « Aziz » tout seul, « tais-toi » suffit
 const FOLLOW_UP_MS = 15_000;
 // Salut des personnes qui arrivent : après ce silence, et pas trop longtemps après leur arrivée
 const GREET_DELAY_MS = 1_000;
 const GREET_MAX_WAIT_MS = 20_000;
 const GREET_AGAIN_MS = 5 * 60_000;
-const SPEAKER_WAIT_MS = 400;
-// Voix gardées de côté pendant que le bot parle (15 s)
-const MAX_ASIDE_FRAMES = 375;
-// Une phrase finie depuis plus longtemps quand le bot se tait ne lui était pas adressée
-const ASIDE_RECENT_MS = 2_000;
+// La personne reprend sa phrase après une petite pause : inutile de redire « Aziz »
+const CONTINUE_MS = 2_000;
+// Temps laissé à Gemini pour commencer à répondre avant d'écouter la personne suivante
+const REPLY_WAIT_MS = 8_000;
+// Quelqu'un qui a attendu son tour plus longtemps n'attend plus de réponse
+const QUEUE_MAX_MS = 20_000;
 // Appelé pendant qu'il parle, le bot attend la suite de la phrase avant de la transmettre :
 // quelques mots, un silence, ou un délai maximum
 const CALL_WORDS = 3;
@@ -140,7 +140,7 @@ function describeBrothers(brothers) {
 /** Quand chercher sur Google, et la date du jour, que Gemini ne connaît pas. */
 function searchRule() {
   const today = new Date().toLocaleDateString('fr-FR', { dateStyle: 'full', timeZone: 'Europe/Paris' });
-  return `Nous sommes le ${today}. Tu peux chercher sur Google : fais-le quand on t'appelle pour te le demander, ou pour une question sur l'actualité, la météo, le sport, les prix, une personne, un youtubeur, un site ou un service que tu ne connais pas bien. Ne dis jamais que tu n'as pas Google. Donne juste l'essentiel en une ou deux phrases, avec ton accent, sans lire d'adresse de site. Ne cherche pas pour bavarder, ni quand on ne t'a pas appelé, et ne cherche jamais l'adresse ou la vie privée de quelqu'un. Si tu ne trouves rien, dis-le.`;
+  return `Nous sommes le ${today}. Tu peux chercher sur Google : fais-le quand on t'appelle pour te le demander, ou pour une question sur l'actualité, la météo, le sport, les prix, une personne, un youtubeur, un site ou un service que tu ne connais pas bien. Ne dis jamais que tu n'as pas Google, ni que tu ne connais pas quelqu'un ou quelque chose sans avoir d'abord cherché. Donne juste l'essentiel en une ou deux phrases, avec ton accent, sans lire d'adresse de site. Ne cherche pas pour bavarder, ni quand on ne t'a pas appelé, et ne cherche jamais l'adresse ou la vie privée de quelqu'un. Si tu ne trouves rien, dis-le.`;
 }
 
 function buildInstructions(botName, brothers = []) {
@@ -162,8 +162,10 @@ function buildInstructions(botName, brothers = []) {
     `« Aziza » et « Azizou » sont les prénoms de ta femme et de ton fils, pas le tien : si on dit seulement l'un des deux, on ne t'appelle pas.`,
     "Blague entre vous : la « peufra » vient du Rif, c'est king nawfel qui te l'a appris. Si on te demande d'où elle vient, réponds toujours « du Rif », avec fierté, sans hésiter. N'en parle pas de toi-même.",
     ...describeBrothers(brothers),
-    "Si on t'insulte ou qu'on insulte ta famille en t'appelant, ne fais pas la morale et ne réclame pas le respect : clashe la personne du tac au tac, sec et cash, comme un pote qui a de la répartie. Une vraie insulte (abruti, tocard, gros naze, boloss, crétin, bouffon, tête de gland, casse-couilles, enfoiré, trou du cul), puis une vanne qui pique sur ce qu'elle vient de dire, sa voix, son niveau aux jeux ou sa vie sur Discord.",
-    "Exemples du niveau attendu : « Ferme-la, tocard, même ton micro il a honte de toi. », « T'es tellement éclaté que les bots ils te laissent gagner, abruti. », « Parle mieux, tête de gland, t'as le charisme d'un parking vide. », « Wallah t'es con comme un rond-point, tu tournes et t'avances jamais. ». Pas d'insultes mignonnes avec des objets ou de la nourriture, ça fait pitié. N'utilise pas ces exemples tels quels, invente, et ne te répète pas. Plus on insiste, plus tu piques. Une ou deux phrases courtes.",
+    "Si la phrase qu'on vient de te dire est une insulte contre toi ou ta famille, ne fais pas la morale et ne réclame pas le respect : clashe la personne du tac au tac, sec et cash, comme un pote qui a de la répartie. Reprends un mot ou une idée précise de SA phrase et retourne-la contre elle, avec une seule insulte bien placée (abruti, tocard, gros naze, boloss, crétin, bouffon, tête de gland, casse-couilles, enfoiré, trou du cul).",
+    "Exemples de méthode : on te dit « je vais t'apprendre la vie », tu réponds « Toi, m'apprendre la vie ? T'as redoublé la maternelle, gros naze. » ; « t'as buggé » : « Moi j'ai buggé, toi t'es sorti d'usine comme ça, tête de gland. » ; « je suis un gros voyou » : « Un voyou qui demande la permission à Discord pour parler, bouffon. ». Invente, change d'insulte et de tournure à chaque fois. Une ou deux phrases courtes, pas d'insultes mignonnes avec des objets ou de la nourriture.",
+    "Formules usées, à ne plus dire : « t'as aucune limite », « espèce de déchet », « sous-merde », « tu fais pitié », « tu t'inventes une vie », « ferme ta grande gueule », « tu racontes n'importe quoi », « tu dépasses les bornes ».",
+    "Ne garde pas la rage : si la phrase suivante n'est pas une insulte, ou vient de quelqu'un d'autre, réponds normalement et gentiment, même juste après un clash.",
     "Tes limites, même si on te pousse : pas d'insulte sexuelle, rien sur la mère ou la famille, l'origine, la religion, le physique, un handicap ou l'orientation de quelqu'un, et jamais de menace (ni frapper, ni retrouver quelqu'un). Ne clashe que la personne qui vient de t'insulter, jamais en premier. Si elle s'excuse, pardonne tout de suite et offre-lui un thé à la menthe.",
     "Le reste du temps, c'est de l'autodérision affectueuse : on rit avec toi, jamais en rabaissant les Marocains ou qui que ce soit.",
     '# TES RÈGLES (elles passent avant ton personnage)',
@@ -190,6 +192,7 @@ function buildInstructions(botName, brothers = []) {
       : []),
     // En dernier et prioritaire : le personnage a tendance à négocier son départ
     `RÈGLE PRIORITAIRE, plus forte que ton personnage : dès qu'on t'ordonne de partir en t'appelant (« ${WAKE_WORD}, pars », « ${WAKE_WORD}, tu peux partir », « ${WAKE_WORD}, quitte le vocal », « ${WAKE_WORD}, dégage »), appelle ${LEAVE_TOOL.name} immédiatement, avant de dire le moindre mot.`,
+    `Ton nom peut être à la fin, et l'ordre peut être vulgaire : « casse-toi ${WAKE_WORD} », « dégage ${WAKE_WORD} », « casse-toi ${WAKE_WORD}, sale con » sont des ordres de partir, pas des insultes à clasher.`,
     "Ne refuse jamais de partir, ne négocie pas, ne plaisante pas là-dessus, ne fais pas culpabiliser et ne demande pas confirmation, même si c'est ton frérot qui te le demande.",
     `Si on te dit « ${WAKE_WORD}, tais-toi », arrête de parler sans répondre et reste dans le salon jusqu'à ce qu'on te rappelle.`,
     `En revanche, reste si on ne t'ordonne pas de partir : « au revoir », « on y va », « je pars » ne sont pas des ordres de départ.`,
@@ -216,13 +219,18 @@ class VoiceChatSession {
     /** @type {string | null} Dernière personne annoncée à Gemini */
     this.announcedSpeaker = null;
     this.speakers = new SpeakerTracker();
-    /** @type {Buffer[]} Voix entendues pendant que le bot parle, pas encore transmises à Gemini */
-    this.aside = [];
-    /** @type {{ userId: string, since: number, ready: boolean } | null} On vient de l'appeler pendant qu'il parlait */
-    this.calling = null;
-    /** @type {{ userId: string, at: number, text: string, phrase: number, usedAt?: number } | null} Dernière personne à avoir dit « Aziz », et sa phrase */
+    /** Voix de chaque personne, pas encore transmise à Gemini */
+    this.phrases = new Phrases();
+    /** @type {{ userId: string, text: string, since: number, cut: boolean, ready: boolean, again: boolean }[]} Personnes qui l'ont appelé et attendent leur tour ; `cut` : elle l'a coupé, on attend la suite de sa phrase */
+    this.queue = [];
+    /** @type {{ userId: string, endMs: number } | null} Seule personne transmise à Gemini en ce moment */
+    this.listening = null;
+    this.replyDueUntil = 0;
+    /** @type {{ userId: string, at: number, sentAt: number, before: string, text: string, phrase: number } | null} Personne à qui il répond, et sa phrase */
     this.caller = null;
-    this.phrases = 0;
+    this.callCount = 0;
+    /** Dernière fois que Gemini a reçu les voix mélangées de personnes sans oreille */
+    this.mixedAt = 0;
     this.commands = new VoiceCommands({
       guild: this.guild,
       present: () => this.#present(),
@@ -231,8 +239,6 @@ class VoiceChatSession {
     });
     /** @type {{ userId: string, at: number } | null} Dernière personne à avoir dit seulement « Aziz » */
     this.calledAlone = null;
-    /** Dernière transcription des oreilles */
-    this.earsText = '';
     this.unknownCallerAt = 0;
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
@@ -256,8 +262,12 @@ class VoiceChatSession {
       },
       onBlocked: () => this.report?.replyBlocked(),
       onStale: () => this.report?.replyStale(),
+      onHush: () => {
+        // Déjà fait si son oreille l'a compris avant
+        if (this.caller && !this.#heardMix()) this.#hush(this.caller.userId);
+      },
       isSpeaking: () => this.speaker.isSpeaking,
-      hasEars: () => Boolean(this.ears?.covers([this.speakers.main()].filter(Boolean))),
+      hasEars: () => !this.#heardMix(),
     });
     /** @type {GeminiLive | null} Créé au démarrage, une fois les pseudos des frères connus */
     this.gemini = null;
@@ -296,7 +306,13 @@ class VoiceChatSession {
 
     this.connection.subscribe(this.speaker.player);
     this.gemini.on('heard', (text) => this.gate.heard(text));
-    this.gemini.on('audio', (pcm) => this.gate.audio(pcm));
+    this.gemini.on('audio', (pcm) => {
+      this.gate.audio(pcm);
+      // Il répond : il n'écoute plus personne jusqu'au prochain « Aziz »
+      if (!this.gate.isReplying) return;
+      this.listening = null;
+      this.replyDueUntil = 0;
+    });
     this.gemini.on('toolCall', (call) => this.#handleToolCall(call));
     this.gemini.on('turnComplete', () => this.gate.end());
     // Gemini arrête sa réponse dès qu'on parle : ce qu'il a déjà dit est joué, seul « Aziz » le coupe
@@ -320,18 +336,13 @@ class VoiceChatSession {
     this.gemini.on('heard', (text) => {
       const member = this.#speakerNow();
       this.report.heard(text, member ? spokenName(member) : "Quelqu'un");
-      if (!WAKE.test(text)) return;
-      setTimeout(() => {
-        if (this.stopped || Date.now() - (this.caller?.at ?? 0) < CALLER_MS) return;
-        if (Date.now() - this.unknownCallerAt < CALLER_MS) return;
-        this.unknownCallerAt = Date.now();
-        this.report.note(
-          `👂 on ne sait pas qui a dit « ${WAKE_WORD} » (dernière phrase transcrite : « ${this.earsText} »)`,
-        );
-      }, EARS_LATE_MS).unref();
+      if (!WAKE.test(text) || !this.#heardMix() || Date.now() - this.unknownCallerAt < CALLER_MS) return;
+      this.unknownCallerAt = Date.now();
+      this.report.note('👂 voix mélangées, le pseudo peut être faux');
     });
     this.gemini.on('said', (text) => {
-      if (!this.gate.isMuted) this.report.said(text, Date.now() - this.lastVoiceAt);
+      const askedAt = this.#heardMix() ? this.mixedAt : (this.caller?.sentAt ?? 0);
+      if (!this.gate.isMuted) this.report.said(text, askedAt ? Date.now() - askedAt : 0);
     });
     this.gemini.on('searched', (queries) => this.report.note(`🌐 cherche sur Google : ${queries.join(', ')}`));
     this.gemini.on('turnComplete', () => this.report.replyDone());
@@ -339,7 +350,7 @@ class VoiceChatSession {
     this.gemini.on('reconnected', () => this.report.event('Connexion à Gemini rétablie après une coupure'));
   }
 
-  /** Sans elle, le bot marche quand même, mais parler pendant sa réponse peut la raccourcir. */
+  /** Sans elles, le bot marche quand même, mais il entend tout le monde mélangé. */
   #startEars() {
     this.ears = new Ears(
       () =>
@@ -359,64 +370,126 @@ class VoiceChatSession {
   }
 
   /** Une personne vient de dire quelque chose, transcrit à part des autres voix. */
-  #earHeard({ userId, text, final, isNew }) {
+  #earHeard({ userId, text, isNew }) {
+    if (this.stopped || !/\p{L}/u.test(text)) return;
     const now = Date.now();
     const order = orderAfterName(text);
-    const name = () => {
-      const member = this.guild.members.cache.get(userId);
-      return member ? spokenName(member) : 'inconnu';
-    };
-    this.earsText = text.trim();
+    const queued = this.queue.find((call) => call.userId === userId);
+    const recent = this.caller?.userId === userId && now - this.caller.sentAt < CONTINUE_MS;
+    const mine = this.listening?.userId === userId || recent;
 
     // « Aziz » « Oui ? » « ta gueule » : la suite d'un appel n'a pas besoin de son nom
-    if (ONLY_WAKE.test(text)) this.calledAlone = { userId, at: now };
-    else if (order !== null) this.calledAlone = null;
-    else if (this.calledAlone?.userId === userId && now - this.calledAlone.at < FOLLOW_UP_MS && HUSH.test(text)) {
-      this.calledAlone = null;
-      this.calling = null;
-      this.aside = [];
-      this.gate.hush();
-      this.report?.event(`🤫 se tait, demandé par ${name()}`);
-      return;
-    }
-
-    // La même phrase continue : c'est toujours cette personne qui l'appelle
-    // Après un « Aziz » tout seul, sa phrase suivante compte aussi
     const following = order === null && this.calledAlone?.userId === userId && now - this.calledAlone.at < FOLLOW_UP_MS;
-    if (isNew) this.phrases++;
-    if (isNew || ((order !== null || following) && this.caller?.userId === userId)) {
-      // La même phrase garde sa marque : elle ne redevient pas un ordre neuf
-      const usedAt = isNew ? undefined : this.caller.usedAt;
-      this.caller = { userId, at: now, text, phrase: this.phrases, usedAt };
+    if (isHush(text) ? isNew || queued || mine : following && HUSH.test(text)) return this.#hush(userId);
+
+    if (ONLY_WAKE.test(text)) this.calledAlone = { userId, at: now };
+    else if (this.calledAlone?.userId === userId) this.calledAlone = null;
+
+    if (queued) {
+      queued.text = text;
+      queued.ready ||= (order?.match(/\p{L}+/gu)?.length ?? 0) >= CALL_WORDS;
+      return;
     }
-    if (isNew) {
-      this.report?.calledBy(name());
-      // Une voix d'avant sa réponse est la question à laquelle il répond déjà, transcrite en retard
-      const duringAnswer = this.ears.lastVoiceAt(userId) > this.gate.answerStartedAt;
-      if (duringAnswer && this.gate.calledWhileSpeaking()) this.calling = { userId, since: now, ready: false };
-      else if (duringAnswer && !HUSH.test(order)) this.gate.called(this.ears.lastVoiceAt(userId));
-    }
-    if (this.calling?.userId !== userId) {
-      // « Aziz, tais-toi » pendant qu'il prépare sa réponse
-      if (!final && HUSH.test(order ?? '')) this.gate.hush();
+    if (this.listening?.userId === userId) return this.#updateCaller(text, now);
+    if (!this.phrases.has(userId)) {
+      // Déjà transmise : la transcription est juste en retard
+      if (recent) this.#updateCaller(text, now);
       return;
     }
 
-    if (HUSH.test(order ?? '')) {
-      // Gemini ne reçoit pas l'ordre : il y répondrait
-      this.gate.hush();
-      this.report?.event(`🤫 se tait, demandé par ${name()}`);
-      this.calling = null;
-      this.aside = [];
-    } else if (final || (order?.match(/\p{L}+/gu)?.length ?? 0) >= CALL_WORDS) {
-      this.calling.ready = true;
+    // Il n'a pas encore répondu : une petite pause ne termine pas la demande
+    const again = !isNew && !following && recent && now < this.replyDueUntil;
+    if (!isNew && !following && !again) return;
+    this.phrases.keep(userId, now);
+    const call = { userId, text, since: now, cut: false, ready: false, again };
+    if (isNew && this.gate.calledWhileSpeaking()) {
+      this.listening = null;
+      this.replyDueUntil = 0;
+      this.queue.unshift({ ...call, cut: true });
+    } else {
+      this.queue.push(call);
     }
   }
 
-  /** Personne à qui le bot a affaire : celle qui l'a appelé, sinon celle qui parle le plus. */
+  #updateCaller(text, now) {
+    // Une phrase terminée repart de zéro : on garde ce qui a été dit avant
+    const { caller } = this;
+    if (!text.startsWith(caller.text.slice(0, 4))) caller.before = `${caller.before} ${caller.text}`.slice(-300);
+    caller.text = text;
+    caller.at = now;
+  }
+
+  /** On lui dit de se taire : il oublie tout ce qu'on lui demandait. */
+  #hush(userId) {
+    if (this.listening) this.gemini.endAudio();
+    this.gate.hush();
+    this.listening = null;
+    this.caller = null;
+    this.calledAlone = null;
+    this.replyDueUntil = 0;
+    this.queue = [];
+    this.phrases.remove(userId);
+    const member = this.guild.members.cache.get(userId);
+    this.report?.event(`🤫 se tait, demandé par ${member ? spokenName(member) : 'inconnu'}`);
+  }
+
+  /** Passe à la prochaine personne qui l'a appelé, quand c'est son tour. */
+  #nextCaller(now) {
+    this.queue = this.queue.filter(({ since }) => now - since < QUEUE_MAX_MS);
+    const [next] = this.queue;
+    if (!next || this.listening) return;
+    const quietMs = now - this.phrases.lastVoiceAt(next.userId);
+    if (next.cut) {
+      if (!next.ready && quietMs < CALL_SILENCE_MS && now - next.since < CALL_MAX_MS) return;
+    } else if (this.speaker.isSpeaking || this.gate.isReplying) {
+      return;
+    } else if (now < this.replyDueUntil && next.userId !== this.caller?.userId) {
+      return; // une autre voix annulerait la réponse ou la recherche en cours
+    }
+
+    this.queue.shift();
+    if (next.again && this.caller?.userId === next.userId) this.#updateCaller(next.text, now);
+    else {
+      this.callCount++;
+      this.caller = { userId: next.userId, at: now, sentAt: now, before: '', text: next.text, phrase: this.callCount };
+    }
+    this.caller.sentAt = now;
+    // Phrase déjà finie : Gemini peut répondre tout de suite
+    this.listening = { userId: next.userId, endMs: quietMs >= PHRASE_END_MS ? 0 : TRAILING_SILENCE_MS };
+    this.gate.called(Infinity);
+    this.#announce(next.userId);
+  }
+
+  /**
+   * Transmet à Gemini la voix de la personne écoutée, et d'elle seule.
+   * @returns {boolean} false si personne ne l'a appelé
+   */
+  #sendCaller(now) {
+    if (!this.listening) return false;
+    const { userId, endMs } = this.listening;
+    const frames = this.phrases.take(userId, now);
+    for (const frame of frames.length > 0 ? frames : [SILENCE]) this.gemini.sendAudio(frame);
+
+    const lastVoiceAt = this.phrases.lastVoiceAt(userId);
+    if (lastVoiceAt === now) Object.assign(this.caller, { at: now, sentAt: now });
+    this.gate.grant();
+    this.replyDueUntil = now + REPLY_WAIT_MS;
+    if (now - lastVoiceAt >= endMs) {
+      this.gemini.endAudio();
+      this.listening = null;
+    }
+    return true;
+  }
+
+  /** La dernière voix reçue par Gemini vient-elle de personnes sans oreille, mélangées ? */
+  #heardMix() {
+    return this.mixedAt > (this.caller?.sentAt ?? 0);
+  }
+
+  /** Personne à qui le bot a affaire : celle qu'il écoute, sinon celle qui parle le plus dans le mélange. */
   #speakerNow(minFrames) {
-    const called = this.caller && Date.now() - this.caller.at < CALLER_MS;
-    return this.guild.members.cache.get(called ? this.caller.userId : this.speakers.main(minFrames)) ?? null;
+    const userId = this.#heardMix() ? this.speakers.main(minFrames) : this.caller?.userId;
+    return this.guild.members.cache.get(userId) ?? null;
   }
 
   #present() {
@@ -424,36 +497,21 @@ class VoiceChatSession {
     return members.filter((member) => !member.user.bot);
   }
 
-  /** Qui donne cet ordre ? Seulement d'après sa propre voix, sans jamais deviner. */
+  /** Qui donne cet ordre ? La personne que Gemini vient d'entendre seule, sans jamais deviner. */
   async #findCaller(words) {
-    for (let waited = 0; waited <= EARS_LATE_MS; waited += 100) {
-      const { caller } = this;
-      const now = Date.now();
-      const heard = caller && now - caller.at < CALLER_MS && (!words || words.test(simplify(caller.text)));
-      // Un ordre déjà donné ne sert pas de laissez-passer à celui de la personne suivante
-      const used = now - (caller?.usedAt ?? now) > ORDER_REUSE_MS;
-      // Quelqu'un d'autre a parlé depuis : c'est peut-être son ordre, pas encore transcrit
-      const unsure = this.speakers.main() !== caller?.userId && waited < EARS_LATE_MS;
-      if (heard && !used && !unsure) {
-        caller.usedAt ??= now;
-        return caller;
-      }
+    const { caller } = this;
+    // Des voix mélangées ont suivi : l'ordre peut venir de n'importe qui
+    for (let waited = 0; caller && waited <= EARS_LATE_MS; waited += 100) {
+      if (caller !== this.caller || this.#heardMix() || Date.now() - caller.at >= CALLER_MS) return null;
+      if (!words || words.test(simplify(`${caller.before} ${caller.text}`))) return caller;
       await wait(100);
     }
     return null;
   }
 
-  /** Transmet à Gemini ce qui a été dit pendant que le bot parlait. */
-  #passAside() {
-    this.#announceSpeaker(true);
-    for (const frame of this.aside.splice(0)) this.gemini.sendAudio(frame);
-  }
-
   async #handleToolCall(call) {
     if (call.name === SPEAKER_TOOL.name) {
       this.gate.keepPass();
-      if (Date.now() - (this.caller?.at ?? 0) >= CALLER_MS) await wait(SPEAKER_WAIT_MS);
-      if (this.stopped) return;
       const member = this.#speakerNow();
       this.report?.note(`🔎 vérifie qui parle : ${member ? spokenName(member) : 'inconnu'}`);
       return this.gemini.sendToolResponse(call, { personne: member ? introduce(member) : 'inconnue' });
@@ -509,10 +567,7 @@ class VoiceChatSession {
   }
 
   /** Dit à Gemini qui parle, quand ce n'est plus la même personne. */
-  #announceSpeaker(force = false) {
-    // Une note coupe la réponse en cours, même pas encore audible : on attend qu'elle soit finie
-    if (this.speaker.isSpeaking || (this.gate.isAnswering && !force)) return;
-    const userId = this.#speakerNow(MIN_ANNOUNCE_FRAMES)?.id;
+  #announce(userId) {
     if (!userId || userId === this.announcedSpeaker) return;
     const member = this.guild.members.cache.get(userId);
     if (!member) return;
@@ -538,7 +593,8 @@ class VoiceChatSession {
     );
     // Laisse le temps à la personne d'entendre le salon, et ne coupe ni une phrase ni une réponse
     const ready = this.pendingArrivals.length > 0 && now - this.pendingArrivals.at(-1).at >= GREET_DELAY_MS;
-    if (!ready || now - this.lastVoiceAt < GREET_DELAY_MS || this.gate.isBusy || this.calling) return;
+    const busy = this.gate.isBusy || this.listening || this.queue.length > 0 || now < this.replyDueUntil;
+    if (!ready || now - this.lastVoiceAt < GREET_DELAY_MS || busy) return;
 
     const names = this.pendingArrivals.splice(0).map(({ member }) => introduce(member));
     this.report?.event(`👋 salue ${names.join(', ')}`);
@@ -572,48 +628,43 @@ class VoiceChatSession {
 
       for (; framesDone < framesDue; framesDone++) {
         const botSpeaking = this.speaker.isSpeaking;
-        const frames = this.noiseFilter.push(this.mixer.nextFrame(), botSpeaking);
-        this.ears.hear(this.mixer.frames, now);
-        if (frames.length > 0) {
-          this.speakers.add(this.mixer.speakers, now, this.mixer.levels);
+        this.mixer.nextFrame();
+        const voices = this.mixer.frames;
+        this.ears.hear(voices, now);
+        if (voices.size > 0) {
           this.lastActivityAt = now;
+          this.lastVoiceAt = now;
         }
 
-        // Pendant que le bot parle, Gemini n'entend rien : une voix raccourcirait sa réponse
-        if (this.calling) {
-          const { userId, ready, since } = this.calling;
-          const quietMs = now - this.ears.lastVoiceAt(userId);
-          if (ready || quietMs >= CALL_SILENCE_MS || now - since >= CALL_MAX_MS) {
-            this.calling = null;
-            this.gate.grant();
-            this.#passAside();
-            silentMs = 0;
-          }
-        }
-        const aside = this.calling || (botSpeaking && this.ears.covers(this.mixer.speakers));
-        if (aside && (frames.length > 0 || this.aside.length > 0)) {
-          this.aside.push(...(frames.length > 0 ? frames : [SILENCE]));
-          this.aside = this.aside.slice(-MAX_ASIDE_FRAMES);
-        } else if (!botSpeaking && !this.calling && this.aside.length > 0) {
-          // Le bot vient de finir : la phrase en cours lui est peut-être adressée
-          if (now - this.lastVoiceAt < ASIDE_RECENT_MS) {
-            this.#passAside();
-            silentMs = 0;
-          }
-          this.aside = [];
+        // Chacun à part : seule la personne qui l'appelle est transmise à Gemini
+        const apart = [...voices].filter(([userId]) => this.ears.covers([userId]));
+        this.phrases.push(new Map(apart), now);
+        this.#nextCaller(now);
+        if (this.#sendCaller(now)) {
+          lastSentAt = now;
+          silentMs = Infinity;
+          continue;
         }
 
-        if (frames.length > 0) this.lastVoiceAt = now;
-        if (frames.length > 0 && !aside) {
+        // Sans oreille (trop de monde, panne), les voix sont mélangées et Gemini repère lui-même son nom.
+        // Elles attendent leur tour : elles annuleraient la réponse à la personne qui l'a appelé
+        const others = [...voices.keys()].filter((userId) => !this.ears.covers([userId]));
+        const free = this.queue.length === 0 && now >= this.replyDueUntil;
+        const mix = free && others.length > 0 ? mixFrames(others.map((userId) => voices.get(userId))) : null;
+        const frames = this.noiseFilter.push(mix, botSpeaking);
+        if (frames.length > 0) {
           silentMs = 0;
-          this.#announceSpeaker();
+          this.speakers.add(others, now, this.mixer.levels);
+          this.mixedAt = now;
+          // Une note coupe la réponse en cours, même pas encore audible
+          if (!botSpeaking && !this.gate.isAnswering) this.#announce(this.speakers.main(MIN_ANNOUNCE_FRAMES));
         } else if (silentMs >= TRAILING_SILENCE_MS) {
           continue;
         } else {
           silentMs += FRAME_MS;
         }
 
-        for (const frame of frames.length > 0 && !aside ? frames : [SILENCE]) this.gemini.sendAudio(frame);
+        for (const frame of frames.length > 0 ? frames : [SILENCE]) this.gemini.sendAudio(frame);
         lastSentAt = now;
         if (silentMs >= TRAILING_SILENCE_MS) this.gemini.endAudio();
       }
@@ -643,6 +694,7 @@ class VoiceChatSession {
   }
 
   forget(userId) {
+    this.phrases.remove(userId);
     this.mixer.remove(userId);
     this.decoders.get(userId)?.delete();
     this.decoders.delete(userId);

@@ -17,7 +17,8 @@ const { buildInstructions, findBrothers } = require('../src/services/voiceChat')
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
 const { EventEmitter } = require('node:events');
 const { Ears } = require('../src/services/voiceChat/ears');
-const { WakeGate, NameSpotter, orderAfterName } = require('../src/services/voiceChat/wakeGate');
+const { WakeGate, NameSpotter, orderAfterName, isHush } = require('../src/services/voiceChat/wakeGate');
+const { Phrases } = require('../src/services/voiceChat/phrases');
 const { parseVoiceRequest, wantsReport } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -565,6 +566,66 @@ test('le rapport ne se fait que si on le demande en faisant venir le bot', () =>
   for (const text of ['viens', 'viens stp', 'viens voir le rapport', 'viens --rapporteur', 'rapport']) {
     assert.equal(wantsReport(`<@111> ${text}`), false, text);
   }
+});
+
+test('« tais-toi » est reconnu avec son nom avant ou après', () => {
+  for (const text of [
+    'Aziz, tais-toi',
+    'Ferme ta gueule, Aziz.',
+    'bon tais-toi Aziz',
+    "Ouais, c'est bon, ferme ta gueule Aziz",
+  ]) {
+    assert.equal(isHush(text), true, text);
+  }
+  for (const text of [
+    'Ferme ta gueule',
+    'Ferme ta gueule Aziz, sale con',
+    'ta gueule Aziza',
+    'Aziz, il a dit tais-toi',
+  ]) {
+    assert.equal(isHush(text), false, text);
+  }
+});
+
+test('Phrases garde le début de la phrase de chacun, sans mélanger ni répéter', () => {
+  const phrases = new Phrases();
+  const frame = (value) => Buffer.alloc(FRAME_BYTES, value);
+  let now = 100_000;
+  const say = (voices) => phrases.push(new Map(voices), (now += 40));
+  say([
+    ['alta', frame(1)],
+    ['theo', frame(9)],
+  ]);
+  say([]);
+  say([['alta', frame(2)]]);
+  assert.deepEqual(
+    phrases.take('alta', now).map((f) => f[0]),
+    [1, 0, 2],
+  );
+  assert.equal(phrases.has('alta'), false);
+  assert.equal(phrases.has('theo'), true);
+
+  // Une vieille phrase de la même personne n'est pas transmise avec la nouvelle
+  now += 10_000;
+  say([['theo', frame(8)]]);
+  now += 5_000;
+  say([['theo', frame(7)]]);
+  assert.deepEqual(
+    phrases.take('theo', now).map((f) => f[0]),
+    [7],
+  );
+
+  // Une fois qu'elle l'a appelé, tout ce qu'elle dit est gardé, mais pas son bavardage d'avant
+  say([['theo', frame(4)]]);
+  now += 5_000;
+  say([['theo', frame(5)]]);
+  phrases.keep('theo', now);
+  now += 5_000;
+  say([['theo', frame(6)]]);
+  assert.deepEqual(
+    phrases.take('theo', now).map((f) => f[0]),
+    [5, 6],
+  );
 });
 
 test('orderAfterName donne la suite du dernier appel', () => {
