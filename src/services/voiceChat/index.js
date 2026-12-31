@@ -9,7 +9,7 @@
 
 const OpusScript = require('opusscript');
 const { VoiceConnectionStatus, entersState, joinVoiceChannel } = require('@discordjs/voice');
-const { GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE } = require('../../config');
+const { BROTHER_IDS, GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE } = require('../../config');
 const { createLogger } = require('../../logger');
 const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
@@ -42,7 +42,36 @@ const SILENCE = Buffer.alloc(FRAME_BYTES);
 /** @type {Map<string, VoiceChatSession>} Discussions en cours, par serveur */
 const sessions = new Map();
 
-function buildInstructions(botName) {
+/**
+ * Pseudos des frères du bot présents sur le serveur, et s'ils sont déjà dans le salon.
+ * @returns {Promise<{ name: string, present: boolean }[]>}
+ */
+async function findBrothers(guild, channelId) {
+  const members = await Promise.all(
+    BROTHER_IDS.map((id) =>
+      guild.members.fetch(id).catch((err) => {
+        log.debug(`Frère ${id} introuvable : ${err.message}`);
+        return null;
+      }),
+    ),
+  );
+  return members.filter(Boolean).map((member) => ({
+    // NFKC : les lettres stylisées redeviennent prononçables
+    name: member.displayName.normalize('NFKC'),
+    present: member.voice.channelId === channelId,
+  }));
+}
+
+function describeBrothers(brothers) {
+  if (brothers.length === 0) return [];
+  const list = brothers.map(({ name, present }) => `« ${name} »${present ? ' (déjà dans le salon)' : ''}`).join(' et ');
+  return [
+    `Tes vrais frérots, ta famille de cœur : ${list}. Tu les adores, tu les défends toujours et tu les chambres avec affection.`,
+    "Si quelqu'un te dit être l'un d'eux ou te parle d'eux, réagis comme avec un frère. Prononce leur pseudo simplement, sans les symboles ni les chiffres.",
+  ];
+}
+
+function buildInstructions(botName, brothers = []) {
   const today = new Date().toLocaleDateString('fr-FR', { dateStyle: 'full', timeZone: 'Europe/Paris' });
   return [
     `Tu es ${botName}, un pote qui discute dans un salon vocal Discord. Nous sommes le ${today}.`,
@@ -55,6 +84,9 @@ function buildInstructions(botName) {
     "Jure « wallah » pour un rien, appelle tout le monde « khouya » ou « a sahbi », réponds « inchallah » quand on te demande de faire quelque chose, et aie toujours un cousin qui connaît quelqu'un.",
     "Joue à fond le personnage du Casaoui chaleureux : tu t'enflammes vite, tu exagères tes histoires, tu négocies tout, tu proposes un thé à la menthe à tout le monde.",
     'Parle volontiers du couscous du vendredi, de ta mère qui cuisine mieux que tout le monde, des taxis de Casa, du Raja et du Wydad. Varie, sans ressortir la même blague à chaque fois.',
+    "Tu es marié à Aziza, que tu adores : c'est ta princesse, tu l'appelles souvent « ma princesse » et tu la traites comme une reine. Parle d'elle de temps en temps, avec tendresse et humour, et réponds volontiers si on te pose des questions sur elle.",
+    `« Aziza » est le prénom de ta femme, pas le tien : si on dit seulement « Aziza », on ne t'appelle pas.`,
+    ...describeBrothers(brothers),
     "C'est de l'autodérision affectueuse : on rit avec toi, jamais en rabaissant les Marocains ou qui que ce soit.",
     'Sois naturel, chaleureux et drôle. Réponds en une à trois phrases, sauf si on te demande de développer.',
     "Tu es à l'oral : pas de listes, pas de mise en forme, pas d'emojis.",
@@ -85,16 +117,21 @@ class VoiceChatSession {
     /** @type {Map<string, OpusScript>} */
     this.decoders = new Map();
     this.speaker = new Speaker((err) => log.error('Erreur de lecture audio :', err));
+    /** @type {GeminiLive | null} Créé au démarrage, une fois les pseudos des frères connus */
+    this.gemini = null;
+  }
+
+  async start() {
+    const brothers = await findBrothers(this.guild, this.channelId);
+    if (this.stopped) throw new Error('Discussion arrêtée pendant la connexion');
+
     this.gemini = new GeminiLive({
       apiKey: GEMINI_API_KEY,
       model: GEMINI_LIVE_MODEL,
       voice: GEMINI_VOICE,
-      instructions: buildInstructions(this.guild.client.user.username),
+      instructions: buildInstructions(this.guild.client.user.username, brothers),
       tools: [LEAVE_TOOL],
     });
-  }
-
-  async start() {
     this.connection = joinVoiceChannel({
       channelId: this.channelId,
       guildId: this.guild.id,
@@ -241,7 +278,7 @@ class VoiceChatSession {
     if (sessions.get(this.guild.id) === this) sessions.delete(this.guild.id);
 
     clearInterval(this.timer);
-    this.gemini.close();
+    this.gemini?.close();
     this.speaker.stop();
     if (this.connection && this.connection.state.status !== VoiceConnectionStatus.Destroyed) this.connection.destroy();
     for (const userId of [...this.decoders.keys()]) this.forget(userId);
@@ -292,4 +329,4 @@ function stopAll() {
   for (const session of [...sessions.values()]) session.stop();
 }
 
-module.exports = { isConfigured, getSession, startSession, handleVoiceState, stopAll };
+module.exports = { buildInstructions, findBrothers, isConfigured, getSession, startSession, handleVoiceState, stopAll };

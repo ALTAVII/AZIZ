@@ -21,6 +21,8 @@ module.exports = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GEMINI_LIVE_MODEL: process.env.GEMINI_LIVE_MODEL || 'gemini-live-1',
   GEMINI_VOICE: process.env.GEMINI_VOICE || 'Puck',
+  // Membres que le bot considère comme ses vrais frères en vocal
+  BROTHER_IDS: ['1096425934011244554', '741417135879749802'],
 
   // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',

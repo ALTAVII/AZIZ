@@ -4,6 +4,7 @@ const { once } = require('node:events');
 const { WebSocketServer } = require('ws');
 const { VoiceMixer, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
+const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -152,4 +153,20 @@ test('GeminiLive rejette si Gemini refuse la session, et abandonne après plusie
   });
   await unstable.connect();
   await once(unstable, 'closed');
+});
+
+test('les frères du bot sont nommés dans ses consignes, et un absent du serveur est ignoré', async () => {
+  const [known] = require('../src/config').BROTHER_IDS;
+  const guild = {
+    members: {
+      fetch: async (id) => {
+        if (id !== known) throw new Error('Unknown Member');
+        return { displayName: '𝓚𝓪𝓻𝓲𝓶', voice: { channelId: 'salon' } };
+      },
+    },
+  };
+  const brothers = await findBrothers(guild, 'salon');
+  assert.deepEqual(brothers, [{ name: 'Karim', present: true }]);
+  assert.match(buildInstructions('Aziz', brothers), /frérots.*« Karim » \(déjà dans le salon\)/);
+  assert.doesNotMatch(buildInstructions('Aziz', []), /frérots/);
 });
