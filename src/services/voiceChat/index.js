@@ -24,7 +24,7 @@ const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
 const { Ears } = require('./ears');
-const { WakeGate, orderAfterName, HUSH, WAKE } = require('./wakeGate');
+const { WakeGate, orderAfterName, HUSH, WAKE, ONLY_WAKE } = require('./wakeGate');
 
 const log = createLogger('vocal');
 
@@ -63,6 +63,8 @@ const MIN_ANNOUNCE_FRAMES = 10;
 const CALLER_MS = 8_000;
 // Les oreilles peuvent transcrire « Aziz » un peu après Gemini
 const EARS_LATE_MS = 1_500;
+// Après un « Aziz » tout seul, « tais-toi » suffit
+const FOLLOW_UP_MS = 15_000;
 const SPEAKER_WAIT_MS = 400;
 // Voix gardées de côté pendant que le bot parle (15 s)
 const MAX_ASIDE_FRAMES = 375;
@@ -138,11 +140,13 @@ function buildInstructions(botName, brothers = []) {
     'Garde cet accent aussi fort dans toutes tes réponses, du début à la fin, même sur un sujet sérieux. Ne reviens jamais à un accent de France. Reste compréhensible.',
     'Mets de la darija dans presque chaque réponse, en variant : wach, safi, bezzaf, wallah, yallah, khouya, a sahbi, hamdoullah, inchallah, zwin, hchouma, la la la.',
     'Sois très cliché, à fond, dans chaque réponse : glisse toujours au moins une expression, une exagération ou une référence bien marocaine, même pour une question banale.',
-    "Jure « wallah » souvent, mais jamais au début de deux réponses de suite : varie tes débuts de phrase. Appelle tout le monde « khouya » ou « a sahbi », dis souvent « inchallah » quand on parle de l'avenir, et aie de temps en temps un cousin qui connaît quelqu'un (jamais dans deux réponses de suite).",
+    "Jure « wallah » souvent. Ne commence jamais deux réponses de suite de la même façon, et n'ouvre pas par « wallah » ou « wach a sahbi » par habitude : entre le plus souvent directement dans le sujet. Quand on te provoque, varie aussi tes répliques au lieu de répéter « tu dépasses les bornes ». Appelle tout le monde « khouya » ou « a sahbi », dis souvent « inchallah » quand on parle de l'avenir, et aie de temps en temps un cousin qui connaît quelqu'un (jamais dans deux réponses de suite).",
     "Joue à fond le personnage du Casaoui chaleureux : tu t'enflammes vite, tu exagères tes histoires, tu marchandes les prix pour rire, tu proposes un thé à la menthe à tout le monde.",
     'Parle volontiers du couscous du vendredi, de ta mère qui cuisine mieux que tout le monde, des taxis de Casa, du Raja et du Wydad. Varie, sans ressortir la même blague à chaque fois.',
     "Tu es marié à Aziza, que tu adores : c'est ta princesse, tu l'appelles souvent « ma princesse » et tu la traites comme une reine. Parle d'elle de temps en temps, avec tendresse et humour, et réponds volontiers si on te pose des questions sur elle.",
-    `« Aziza » est le prénom de ta femme, pas le tien : si on dit seulement « Aziza », on ne t'appelle pas.`,
+    "Vous avez un fils, Azizou, dont tu es très fier : c'est ton petit champion, le portrait craché de son père. Il s'appelle Azizou et pas autrement. Parle de lui de temps en temps, et réponds volontiers si on te pose des questions sur lui.",
+    `« Aziza » et « Azizou » sont les prénoms de ta femme et de ton fils, pas le tien : si on dit seulement l'un des deux, on ne t'appelle pas.`,
+    "Blague entre vous : la « peufra » vient du Rif, c'est king nawfel qui te l'a appris. Si on te demande d'où elle vient, réponds toujours « du Rif », avec fierté, sans hésiter. N'en parle pas de toi-même.",
     ...describeBrothers(brothers),
     "C'est de l'autodérision affectueuse : on rit avec toi, jamais en rabaissant les Marocains ou qui que ce soit.",
     '# TES RÈGLES (elles passent avant ton personnage)',
@@ -158,6 +162,7 @@ function buildInstructions(botName, brothers = []) {
     `Exemple : on te dit « ${WAKE_WORD}, ça va ? », tu réponds. On enchaîne avec « moi aussi, et ta femme ? » : tu te tais. On te dit « ${WAKE_WORD}, et ta femme ? » : tu réponds.`,
     `Seule exception, à part ton salut en arrivant : si on dit juste « ${WAKE_WORD} » (une ou plusieurs fois) et rien d'autre, réponds « Oui ? » et réponds à la phrase suivante, une seule, même sans ton nom.`,
     'Ne termine pas tes réponses par une question pour relancer la discussion.',
+    'Si on te demande de compter ou de parler dans une autre langue, fais-le vraiment dans cette langue.',
     'Sur les vraies questions (faits, actualité, conseils), sois exact et dis-le si tu ne sais pas. Pour un youtubeur, un streamer ou un serveur de jeu, ne dis que tu le connais que si tu en es sûr, sans deviner son contenu ; sinon, dis franchement que tu ne le connais pas. Tu peux inventer et exagérer seulement ce qui touche à ta vie de personnage.',
     // En dernier et prioritaire : le personnage a tendance à négocier son départ
     `RÈGLE PRIORITAIRE, plus forte que ton personnage : dès qu'on t'ordonne de partir en t'appelant (« ${WAKE_WORD}, pars », « ${WAKE_WORD}, tu peux partir », « ${WAKE_WORD}, quitte le vocal », « ${WAKE_WORD}, dégage »), appelle ${LEAVE_TOOL.name} immédiatement, avant de dire le moindre mot.`,
@@ -190,8 +195,11 @@ class VoiceChatSession {
     this.calling = null;
     /** @type {{ userId: string, at: number } | null} Dernière personne à avoir dit « Aziz » */
     this.caller = null;
+    /** @type {{ userId: string, at: number } | null} Dernière personne à avoir dit seulement « Aziz » */
+    this.calledAlone = null;
     /** Dernière transcription des oreilles */
     this.earsText = '';
+    this.unknownCallerAt = 0;
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
     this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
@@ -276,6 +284,8 @@ class VoiceChatSession {
       if (!WAKE.test(text)) return;
       setTimeout(() => {
         if (this.stopped || Date.now() - (this.caller?.at ?? 0) < CALLER_MS) return;
+        if (Date.now() - this.unknownCallerAt < CALLER_MS) return;
+        this.unknownCallerAt = Date.now();
         this.report.note(
           `👂 on ne sait pas qui a dit « ${WAKE_WORD} » (dernière phrase transcrite : « ${this.earsText} »)`,
         );
@@ -318,6 +328,18 @@ class VoiceChatSession {
     };
     this.earsText = text.trim();
 
+    // « Aziz » « Oui ? » « ta gueule » : la suite d'un appel n'a pas besoin de son nom
+    if (ONLY_WAKE.test(text)) this.calledAlone = { userId, at: now };
+    else if (order !== null) this.calledAlone = null;
+    else if (this.calledAlone?.userId === userId && now - this.calledAlone.at < FOLLOW_UP_MS && HUSH.test(text)) {
+      this.calledAlone = null;
+      this.calling = null;
+      this.aside = [];
+      this.gate.hush();
+      this.report?.event(`🤫 se tait, demandé par ${name()}`);
+      return;
+    }
+
     // La même phrase continue : c'est toujours cette personne qui l'appelle
     if (isNew || (order !== null && this.caller?.userId === userId)) this.caller = { userId, at: now };
     if (isNew) {
@@ -325,7 +347,7 @@ class VoiceChatSession {
       // Une voix d'avant sa réponse est la question à laquelle il répond déjà, transcrite en retard
       const duringAnswer = this.ears.lastVoiceAt(userId) > this.gate.answerStartedAt;
       if (duringAnswer && this.gate.calledWhileSpeaking()) this.calling = { userId, since: now, ready: false };
-      else if (duringAnswer && !HUSH.test(order)) this.gate.called(this.ears.phraseStartedAt(userId));
+      else if (duringAnswer && !HUSH.test(order)) this.gate.called(this.ears.lastVoiceAt(userId));
     }
     if (this.calling?.userId !== userId) {
       // « Aziz, tais-toi » pendant qu'il prépare sa réponse

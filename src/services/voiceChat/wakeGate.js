@@ -90,7 +90,7 @@ class WakeGate {
 
   /** La réponse en cours de génération ne sera pas entendue. */
   get isMuted() {
-    return Boolean(this.turn?.muted);
+    return Boolean(this.turn?.muted && !this.turn.done);
   }
 
   /** Autorise la prochaine réponse sans attendre le nom (salut d'arrivée, au revoir…). */
@@ -151,12 +151,12 @@ class WakeGate {
   /**
    * On vient de dire son nom alors qu'il ne parle pas, entendu par l'oreille de la personne :
    * Gemini transcrit parfois mal son nom, l'une des deux transcriptions suffit.
-   * @param {number} phraseStartedAt Début de la phrase où on l'appelle
+   * @param {number} lastVoiceAt Dernière fois que cette personne a parlé
    */
-  called(phraseStartedAt) {
+  called(lastVoiceAt) {
     if (this.turn && !this.turn.allowed && !this.turn.muted) {
-      if (phraseStartedAt <= this.turnStartedAt) return this.#release();
-      // Cette réponse retenue date d'avant l'appel : elle ne lui est pas destinée
+      if (lastVoiceAt <= this.turnStartedAt) return this.#release();
+      // Cette réponse retenue a commencé avant la fin de sa phrase : elle ne lui est pas destinée
       clearTimeout(this.timer);
       this.handlers.onStale?.();
       if (this.turn.done) this.turn = null;
