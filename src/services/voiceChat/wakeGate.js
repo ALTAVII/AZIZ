@@ -1,0 +1,145 @@
+// ============================================================
+// wakeGate.js — Ne laisse passer la voix du bot que si on a dit son nom
+//
+// Gemini répond parfois sans avoir été appelé, malgré ses consignes. Sa voix est donc
+// retenue ici tant que la transcription ne contient pas « Aziz ». Elle peut arriver
+// après le début de la réponse : on attend un peu avant de jeter celle-ci.
+// ============================================================
+
+const WAKE = /(?<!\p{L})(az+i[zs]e?|عزيز)(?!\p{L})/iu;
+const ONLY_WAKE = /^[^\p{L}]*(az+i[zs]e?|عزيز)[^\p{L}]*$/iu;
+
+// Temps laissé à Gemini pour répondre une fois le nom entendu
+const PASS_MS = 10_000;
+// Après un « Aziz » tout seul (« Oui ? »), la phrase suivante n'a pas besoin du nom
+const FOLLOW_UP_MS = 15_000;
+// Attente de la transcription avant de jeter une réponse terminée
+const LATE_TEXT_MS = 2_000;
+// Un silence plus long sépare deux phrases
+const NEW_SENTENCE_MS = 3_000;
+// Le nom entendu juste après le début d'une réponse appartient encore à la question
+const SAME_CALL_MS = 1_500;
+
+class WakeGate {
+  /**
+   * @param {object} handlers
+   * @param {(pcm: Buffer) => void} handlers.onAudio Voix autorisée
+   * @param {() => void} handlers.onEnd Fin d'une réponse autorisée
+   * @param {() => void} handlers.onCut Le bot doit se taire
+   * @param {() => void} handlers.onBlocked Réponse jetée
+   * @param {() => boolean} handlers.isSpeaking Le bot est en train de parler dans le salon
+   */
+  constructor(handlers) {
+    this.handlers = handlers;
+    this.sentence = '';
+    this.lastHeardAt = 0;
+    this.passUntil = 0;
+    this.calledAlone = false;
+    /** @type {{ allowed: boolean, muted: boolean, done: boolean, alone: boolean, held: Buffer[], startedAt: number } | null} */
+    this.turn = null;
+  }
+
+  /** Autorise la prochaine réponse sans attendre le nom (salut d'arrivée, au revoir…). */
+  grant(ms = PASS_MS) {
+    this.passUntil = Date.now() + ms;
+  }
+
+  /** Morceau de transcription de ce qui est dit dans le salon. */
+  heard(text) {
+    const now = Date.now();
+    if (now - this.lastHeardAt > NEW_SENTENCE_MS) this.sentence = '';
+    this.lastHeardAt = now;
+    // Une majuscule commence un nouveau mot, même si la transcription a oublié l'espace
+    const separator = /^\p{Lu}/u.test(text) ? ' ' : '';
+    this.sentence = (this.sentence + separator + text).slice(-300);
+
+    // La phrase continue : Gemini ne répondra qu'à la fin
+    if (now < this.passUntil) this.passUntil = Math.max(this.passUntil, now + PASS_MS);
+    if (this.calledAlone && /\p{L}/u.test(text)) this.calledAlone = false;
+
+    if (!WAKE.test(this.sentence)) return;
+    this.calledAlone = ONLY_WAKE.test(this.sentence);
+    this.sentence = '';
+
+    if (this.turn && !this.turn.allowed) return this.#release();
+    const answering = this.turn && now - this.turn.startedAt < SAME_CALL_MS;
+    if (answering) return;
+    if (this.handlers.isSpeaking()) {
+      // On l'appelle pendant qu'il parle : il s'arrête pour écouter
+      if (this.turn) this.turn.muted = true;
+      this.handlers.onCut();
+    }
+    this.grant();
+  }
+
+  /** @param {Buffer} pcm Voix de Gemini */
+  audio(pcm) {
+    if (!this.turn || this.turn.done) this.#startTurn();
+    if (this.turn.muted) return;
+    if (this.turn.allowed) this.handlers.onAudio(pcm);
+    else this.turn.held.push(pcm);
+  }
+
+  #startTurn() {
+    this.#dropHeld();
+    const now = Date.now();
+    this.turn = { allowed: now < this.passUntil, muted: false, done: false, alone: false, held: [], startedAt: now };
+    if (this.turn.allowed) this.#consumePass();
+  }
+
+  #consumePass() {
+    this.passUntil = 0;
+    this.turn.alone = this.calledAlone;
+    this.calledAlone = false;
+  }
+
+  #release() {
+    const { turn } = this;
+    clearTimeout(this.timer);
+    turn.allowed = true;
+    this.#consumePass();
+    for (const pcm of turn.held.splice(0)) this.handlers.onAudio(pcm);
+    if (turn.done) this.#finish();
+  }
+
+  #finish() {
+    if (!this.turn.muted) this.handlers.onEnd();
+    if (this.turn.alone) this.grant(FOLLOW_UP_MS);
+    this.turn = null;
+  }
+
+  /** Gemini a fini sa réponse. */
+  end() {
+    if (!this.turn || this.turn.done) return;
+    this.turn.done = true;
+    if (this.turn.allowed) return this.#finish();
+    this.timer = setTimeout(() => this.#dropHeld(), LATE_TEXT_MS);
+    this.timer.unref();
+  }
+
+  /** Gemini a coupé sa propre réponse. */
+  interrupted() {
+    if (this.turn && !this.turn.allowed) return this.#dropHeld();
+    this.turn = null;
+    this.handlers.onCut();
+  }
+
+  /** La réponse en cours se poursuit après une action : elle garde son autorisation. */
+  keepPass() {
+    if (this.turn?.allowed && !this.turn.muted) this.grant();
+  }
+
+  #dropHeld() {
+    clearTimeout(this.timer);
+    const blocked = this.turn && !this.turn.allowed;
+    this.turn = null;
+    if (blocked) this.handlers.onBlocked();
+  }
+
+  close() {
+    clearTimeout(this.timer);
+    this.turn = null;
+  }
+}
+
+module.exports = { WakeGate, WAKE, NEW_SENTENCE_MS };

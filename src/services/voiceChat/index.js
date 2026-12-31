@@ -16,6 +16,7 @@ const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
+const { WakeGate } = require('./wakeGate');
 
 const log = createLogger('vocal');
 
@@ -157,6 +158,19 @@ class VoiceChatSession {
     /** @type {Map<string, OpusScript>} */
     this.decoders = new Map();
     this.speaker = new Speaker((err) => log.error('Erreur de lecture audio :', err));
+    this.gate = new WakeGate({
+      onAudio: (pcm) => {
+        if (this.leaving) this.leaving.spoke = true;
+        this.speaker.write(pcm);
+      },
+      onEnd: () => this.speaker.endTurn(),
+      onCut: () => {
+        this.speaker.stop();
+        this.report?.replyCut();
+      },
+      onBlocked: () => this.report?.replyBlocked(),
+      isSpeaking: () => this.speaker.isSpeaking,
+    });
     /** @type {GeminiLive | null} Créé au démarrage, une fois les pseudos des frères connus */
     this.gemini = null;
   }
@@ -171,7 +185,7 @@ class VoiceChatSession {
       voice: GEMINI_VOICE,
       instructions: buildInstructions(this.guild.client.user.username, brothers),
       tools: [LEAVE_TOOL, SPEAKER_TOOL],
-      transcribe: VOICE_REPORTS,
+      transcribe: true, // indispensable pour savoir si on l'a appelé
     });
     this.connection = joinVoiceChannel({
       channelId: this.channelId,
@@ -190,13 +204,11 @@ class VoiceChatSession {
     if (this.stopped) throw new Error('Discussion arrêtée pendant la connexion');
 
     this.connection.subscribe(this.speaker.player);
-    this.gemini.on('audio', (pcm) => {
-      if (this.leaving) this.leaving.spoke = true;
-      this.speaker.write(pcm);
-    });
+    this.gemini.on('heard', (text) => this.gate.heard(text));
+    this.gemini.on('audio', (pcm) => this.gate.audio(pcm));
     this.gemini.on('toolCall', (call) => this.#handleToolCall(call));
-    this.gemini.on('turnComplete', () => this.speaker.endTurn());
-    this.gemini.on('interrupted', () => this.speaker.stop());
+    this.gemini.on('turnComplete', () => this.gate.end());
+    this.gemini.on('interrupted', () => this.gate.interrupted());
     // La nouvelle connexion a pu perdre le fil : on lui redira qui parle
     this.gemini.on('reconnected', () => (this.announcedSpeaker = null));
     if (this.report) this.#fillReport();
@@ -204,6 +216,7 @@ class VoiceChatSession {
 
     this.connection.receiver.speaking.on('start', (userId) => this.#listenTo(userId));
     this.#startSending();
+    this.gate.grant();
     this.gemini.sendText('Tu viens de rejoindre le salon vocal. Salue tout le monde en une phrase courte.');
   }
 
@@ -215,12 +228,12 @@ class VoiceChatSession {
     });
     this.gemini.on('said', (text) => this.report.said(text, Date.now() - this.lastVoiceAt));
     this.gemini.on('turnComplete', () => this.report.replyDone());
-    this.gemini.on('interrupted', () => this.report.replyCut());
     this.gemini.on('reconnected', () => this.report.event('Connexion à Gemini rétablie après une coupure'));
   }
 
   #handleToolCall(call) {
     if (call.name === SPEAKER_TOOL.name) {
+      this.gate.keepPass();
       const member = this.guild.members.cache.get(this.lastSpeaker);
       log.debug(`Gemini demande qui parle : ${member ? 'trouvé' : 'inconnu'}`);
       return this.gemini.sendToolResponse(call, { personne: member ? introduce(member) : 'inconnue' });
@@ -228,6 +241,7 @@ class VoiceChatSession {
     if (call.name !== LEAVE_TOOL.name) return this.gemini.sendToolResponse(call, { erreur: 'Action inconnue' });
 
     this.gemini.sendToolResponse(call, { consigne: 'Tu pars. Dis au revoir en une phrase très courte.' });
+    this.gate.grant();
     this.report?.event('Départ demandé à la voix', true);
     this.leaving ??= { deadline: Date.now() + GOODBYE_MAX_MS, spoke: false };
   }
@@ -365,6 +379,7 @@ class VoiceChatSession {
     clearInterval(this.timer);
     if (this.lastActivityAt) this.report?.event('Aziz quitte le salon');
     this.gemini?.close();
+    this.gate.close();
     this.speaker.stop();
     if (this.connection && this.connection.state.status !== VoiceConnectionStatus.Destroyed) this.connection.destroy();
     for (const userId of [...this.decoders.keys()]) this.forget(userId);

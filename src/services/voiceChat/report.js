@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { ROOT } = require('../../config');
 const { createLogger } = require('../../logger');
+const { WAKE, NEW_SENTENCE_MS } = require('./wakeGate');
 
 const log = createLogger('rapport');
 
@@ -19,10 +20,8 @@ const DAY_MS = 24 * 60 * 60_000;
 // Sans réponse après ce délai, la phrase est considérée comme ignorée
 const NO_REPLY_MS = 8_000;
 // La transcription de la question peut arriver un peu après la réponse
-const LATE_TEXT_MS = 2_000;
+const LATE_TEXT_MS = 2_500;
 const MAX_TEXT = 300;
-
-const WAKE = /(?<!\p{L})(aziz|عزيز)(?!\p{L})/iu;
 
 const day = (date) => date.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 const time = (date) => date.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' });
@@ -55,8 +54,11 @@ class ConversationReport {
 
   /** Morceau de transcription de ce que le bot a entendu. */
   heard(text, name) {
+    const now = Date.now();
+    const sameSentence = now - (this.lastHeardAt ?? 0) <= NEW_SENTENCE_MS;
+    this.lastHeardAt = now;
     const last = this.heardParts.at(-1);
-    if (last?.name === name) last.text = (last.text + text).slice(-MAX_TEXT);
+    if (sameSentence && last?.name === name) last.text = (last.text + text).slice(-MAX_TEXT);
     else this.heardParts.push({ name, text: text.slice(-MAX_TEXT) });
     if (!this.reply) this.#flushIn(NO_REPLY_MS);
   }
@@ -74,6 +76,16 @@ class ConversationReport {
 
   replyDone() {
     if (this.reply) this.#flushIn(LATE_TEXT_MS);
+  }
+
+  /** La réponse a été jetée : on le signale sans noter ce qui s'est dit. */
+  replyBlocked() {
+    this.reply = '';
+    this.delayMs = null;
+    // Garde seulement un appel arrivé entre-temps
+    if (!this.heardParts.some(({ text }) => WAKE.test(text))) this.heardParts = [];
+    this.#flushIn(NO_REPLY_MS);
+    this.#write(["🔇 réponse bloquée : son nom n'a pas été entendu"]);
   }
 
   replyCut() {
@@ -97,7 +109,6 @@ class ConversationReport {
     const lines = parts.map(({ name, text }) => `${name} : ${clean(text)}`);
     if (!reply && !obeyed) lines.push('⚠️ pas de réponse');
     if (reply) {
-      if (parts.length > 0 && wakeIndex === -1) lines.push('⚠️ répond sans avoir entendu son nom');
       const details = [parts.length > 0 && `${(delayMs / 1000).toFixed(1)} s`, cut && 'coupé'].filter(Boolean);
       lines.push(`Aziz : ${clean(reply)}${details.length > 0 ? ` (${details.join(', ')})` : ''}`);
     }

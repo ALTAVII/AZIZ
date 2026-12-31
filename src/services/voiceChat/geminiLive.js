@@ -69,6 +69,8 @@ class GeminiLive extends EventEmitter {
         systemInstruction: { parts: [{ text: instructions }] },
         ...(tools.length > 0 && { tools: [{ functionDeclarations: tools }] }),
         ...(transcribe && { inputAudioTranscription: {}, outputAudioTranscription: {} }),
+        // Sinon le moindre bruit coupe la réponse ; c'est wakeGate.js qui décide quand se taire
+        realtimeInputConfig: { activityHandling: 'NO_INTERRUPTION' },
         // Sans compression, une session audio est coupée au bout de 15 minutes
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},

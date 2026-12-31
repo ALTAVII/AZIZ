@@ -9,6 +9,7 @@ const { VoiceMixer, OutputResampler, FRAME_BYTES } = require('../src/services/vo
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
+const { WakeGate } = require('../src/services/voiceChat/wakeGate');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -230,7 +231,7 @@ test('le rapport garde seulement ce qui concerne le bot', (t) => {
   report.heard('et ta femme ?', 'Lea');
   report.said('Ma princesse', 800);
   report.replyCut();
-  assert.match(written(), /répond sans avoir entendu son nom\n.*Ma princesse \(0\.8 s, coupé\)\n$/);
+  assert.match(written(), /Lea : et ta femme \?\n.*Ma princesse \(0\.8 s, coupé\)\n$/);
 
   report.heard('Aziz, pars', 'Karim');
   report.event('Départ demandé', true);
@@ -240,4 +241,94 @@ test('le rapport garde seulement ce qui concerne le bot', (t) => {
   assert.equal(listReports('serveur', dir).length, 1);
   deleteOldReports(Date.now() + 9 * 86_400_000, dir);
   assert.equal(listReports('serveur', dir).length, 0);
+});
+
+test("WakeGate bloque la voix du bot tant que son nom n'a pas été dit", (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const log = [];
+  let speaking = false;
+  const gate = new WakeGate({
+    onAudio: (pcm) => log.push(pcm),
+    onEnd: () => log.push('fin'),
+    onCut: () => log.push('coupé'),
+    onBlocked: () => log.push('bloqué'),
+    isSpeaking: () => speaking,
+  });
+  const reply = (name) => (gate.audio(name), gate.end(), gate.end());
+  const check = (expected) => {
+    t.mock.timers.tick(20_000);
+    assert.deepEqual(log.splice(0), expected);
+  };
+
+  gate.grant();
+  reply('salut');
+  check(['salut', 'fin']);
+
+  gate.heard("j'en peux plus de lui, et d'Aziza");
+  reply('a');
+  check(['bloqué']);
+
+  gate.heard('Ça va, Az');
+  gate.heard('iz ?');
+  reply('b');
+  // La suite sans son nom est bloquée
+  gate.heard('Et ta femme ?');
+  reply('c');
+  check(['b', 'fin', 'bloqué']);
+
+  // La transcription arrive pendant, puis juste après la réponse
+  gate.audio('d1');
+  gate.heard('Aziz, tu dors ?');
+  gate.audio('d2');
+  gate.end();
+  check(['d1', 'd2', 'fin']);
+  reply('e');
+  t.mock.timers.tick(1_000);
+  gate.heard('Aziz ?');
+  check(['e', 'fin']);
+
+  // « Aziz » tout seul, puis une seule phrase sans son nom
+  gate.heard('Aziz.');
+  reply('oui ?');
+  t.mock.timers.tick(4_000);
+  gate.heard('Il fait quel temps ?');
+  reply('beau');
+  gate.heard('Merci');
+  reply('de rien');
+  check(['oui ?', 'fin', 'beau', 'fin', 'bloqué']);
+
+  // On l'appelle pendant qu'il parle : il se tait et la suite de sa phrase est jetée
+  gate.heard('Aziz, raconte');
+  gate.audio('f1');
+  speaking = true;
+  t.mock.timers.tick(5_000);
+  gate.heard('haha trop drôle');
+  gate.audio('f2');
+  gate.heard('Aziz, tais-toi');
+  gate.audio('f3');
+  gate.end();
+  check(['f1', 'f2', 'coupé']);
+});
+
+test("le rapport oublie ce qui s'est dit avant l'appel, même par la même personne", (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rapports-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const report = new ConversationReport('serveur', dir);
+
+  report.heard("j'en peux plus de lui", 'Karim');
+  report.said('Je reste dans mon coin', 500);
+  report.replyDone();
+  t.mock.timers.tick(2_000);
+  report.replyBlocked();
+  report.heard('un autre secret', 'Karim');
+  t.mock.timers.tick(4_000);
+  report.heard('Ça va, Aziz ?', 'Karim');
+  report.said('Hamdoullah', 800);
+  report.replyDone();
+  t.mock.timers.tick(3_000);
+
+  const written = fs.readFileSync(listReports('serveur', dir)[0], 'utf8');
+  assert.match(written, /bloquée.*\n.*Karim : Ça va, Aziz \?\n.*Aziz : Hamdoullah \(0\.8 s\)\n$/);
+  assert.doesNotMatch(written, /peux plus|secret|mon coin/);
 });
