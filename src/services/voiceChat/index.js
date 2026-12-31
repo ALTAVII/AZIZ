@@ -13,6 +13,7 @@ const { GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE } = require('../../confi
 const { createLogger } = require('../../logger');
 const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
+const { LeaveRequest, LEAVE_TOOL } = require('./leaveRequest');
 const { Speaker } = require('./speaker');
 
 const log = createLogger('vocal');
@@ -24,6 +25,8 @@ const TRAILING_SILENCE_MS = 1_000;
 // Gemini coupe après 120 s sans rien recevoir
 const KEEPALIVE_MS = 60_000;
 const IDLE_LEAVE_MS = 5 * 60_000;
+// Le bot part même si son « au revoir » n'arrive pas ou s'éternise
+const GOODBYE_MAX_MS = 8_000;
 
 const SILENCE = Buffer.alloc(FRAME_BYTES);
 
@@ -39,6 +42,8 @@ function buildInstructions(botName) {
     "Tu es à l'oral : pas de listes, pas de mise en forme, pas d'emojis.",
     'Plusieurs personnes peuvent parler dans le salon et tu ne sais pas qui parle : ne devine pas les prénoms.',
     "Réponds quand on s'adresse à toi ou qu'on poursuit l'échange avec toi. Quand les gens parlent entre eux, reste silencieux.",
+    `Si on te demande de partir ou de quitter le salon, appelle tout de suite ${LEAVE_TOOL.name} avec « demander », puis pose la question.`,
+    `Si on te répond oui, appelle ${LEAVE_TOOL.name} avec « confirmer ». Si on te répond non, reste et continue la discussion.`,
     "Si tu ne connais pas la réponse, dis-le simplement au lieu d'inventer.",
   ].join('\n');
 }
@@ -54,6 +59,9 @@ class VoiceChatSession {
     this.onAutoStop = onAutoStop;
     this.stopped = false;
     this.mixer = new VoiceMixer();
+    this.leaveRequest = new LeaveRequest();
+    /** @type {{ deadline: number, spoke: boolean } | null} Départ confirmé, le temps de dire au revoir */
+    this.leaving = null;
     /** @type {Map<string, OpusScript>} */
     this.decoders = new Map();
     this.speaker = new Speaker((err) => log.error('Erreur de lecture audio :', err));
@@ -62,6 +70,7 @@ class VoiceChatSession {
       model: GEMINI_LIVE_MODEL,
       voice: GEMINI_VOICE,
       instructions: buildInstructions(this.guild.client.user.username),
+      tools: [LEAVE_TOOL],
     });
   }
 
@@ -83,7 +92,12 @@ class VoiceChatSession {
     if (this.stopped) throw new Error('Discussion arrêtée pendant la connexion');
 
     this.connection.subscribe(this.speaker.player);
-    this.gemini.on('audio', (pcm) => this.speaker.write(pcm));
+    this.gemini.on('audio', (pcm) => {
+      this.leaveRequest.botSpoke();
+      if (this.leaving) this.leaving.spoke = true;
+      this.speaker.write(pcm);
+    });
+    this.gemini.on('toolCall', (call) => this.#handleToolCall(call));
     this.gemini.on('turnComplete', () => this.speaker.endTurn());
     this.gemini.on('interrupted', () => this.speaker.stop());
     this.gemini.on('closed', () => this.#autoStop('gemini'));
@@ -91,6 +105,14 @@ class VoiceChatSession {
     this.connection.receiver.speaking.on('start', (userId) => this.#listenTo(userId));
     this.#startSending();
     this.gemini.sendText('Tu viens de rejoindre le salon vocal. Salue tout le monde en une phrase courte.');
+  }
+
+  #handleToolCall(call) {
+    if (call.name !== LEAVE_TOOL.name) return this.gemini.sendToolResponse(call, { erreur: 'Action inconnue' });
+
+    const { leave, instruction } = this.leaveRequest.handle(call.args?.etape);
+    this.gemini.sendToolResponse(call, { consigne: instruction });
+    if (leave) this.leaving = { deadline: Date.now() + GOODBYE_MAX_MS, spoke: false };
   }
 
   #listenTo(userId) {
@@ -131,6 +153,14 @@ class VoiceChatSession {
 
     this.timer = setInterval(() => {
       const now = Date.now();
+
+      if (this.leaving) {
+        // On n'écoute plus : une voix couperait l'au revoir
+        const saidGoodbye = this.leaving.spoke && !this.speaker.isSpeaking;
+        if (saidGoodbye || now >= this.leaving.deadline) this.stop();
+        return;
+      }
+
       // Calé sur l'horloge : setInterval prend du retard, pas la voix
       const framesDue = Math.floor((now - startedAt) / FRAME_MS);
       // Après un gros blocage du processus, inutile de rattraper plus d'une seconde
@@ -140,6 +170,7 @@ class VoiceChatSession {
         const frame = this.mixer.nextFrame();
         if (frame) {
           silentMs = 0;
+          this.leaveRequest.memberSpoke();
           this.lastActivityAt = now;
         } else if (silentMs >= TRAILING_SILENCE_MS) {
           continue;

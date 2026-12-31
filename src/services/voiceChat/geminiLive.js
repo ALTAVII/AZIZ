@@ -4,6 +4,7 @@
 //
 // Événements émis :
 //   'audio' (Buffer PCM 24 kHz mono), 'interrupted', 'turnComplete',
+//   'toolCall' ({ id, name, args }, à qui répondre avec sendToolResponse),
 //   'closed' (connexion perdue définitivement)
 // ============================================================
 
@@ -21,11 +22,11 @@ const STABLE_AFTER_MS = 30_000;
 
 class GeminiLive extends EventEmitter {
   /**
-   * @param {{ apiKey: string, model: string, voice: string, instructions: string, endpoint?: string, retryDelayMs?: number }} options
+   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], endpoint?: string, retryDelayMs?: number }} options
    */
-  constructor({ apiKey, model, voice, instructions, endpoint = ENDPOINT, retryDelayMs = 1000 }) {
+  constructor({ apiKey, model, voice, instructions, tools = [], endpoint = ENDPOINT, retryDelayMs = 1000 }) {
     super();
-    this.options = { apiKey, model, voice, instructions, endpoint, retryDelayMs };
+    this.options = { apiKey, model, voice, instructions, tools, endpoint, retryDelayMs };
     this.socket = null;
     this.pendingSocket = null;
     this.resumeHandle = null;
@@ -44,7 +45,7 @@ class GeminiLive extends EventEmitter {
   }
 
   #setupMessage() {
-    const { model, voice, instructions } = this.options;
+    const { model, voice, instructions, tools } = this.options;
     return {
       setup: {
         model: `models/${model}`,
@@ -56,6 +57,7 @@ class GeminiLive extends EventEmitter {
           },
         },
         systemInstruction: { parts: [{ text: instructions }] },
+        ...(tools.length > 0 && { tools: [{ functionDeclarations: tools }] }),
         // Sans compression, une session audio est coupée au bout de 15 minutes
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: this.resumeHandle ? { handle: this.resumeHandle } : {},
@@ -130,6 +132,8 @@ class GeminiLive extends EventEmitter {
       if (content.generationComplete || content.turnComplete) this.emit('turnComplete');
     }
 
+    for (const call of message.toolCall?.functionCalls ?? []) this.emit('toolCall', call);
+
     // Google prévient avant de couper (≈ 1 h) : on rouvre tout de suite en gardant le fil
     if (message.goAway) this.#reconnect();
   }
@@ -167,8 +171,20 @@ class GeminiLive extends EventEmitter {
     }
   }
 
+  #send(message) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+  }
+
   #sendInput(realtimeInput) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ realtimeInput }));
+    this.#send({ realtimeInput });
+  }
+
+  /**
+   * @param {{ id: string, name: string }} call Appel reçu par l'événement 'toolCall'
+   * @param {object} response
+   */
+  sendToolResponse({ id, name }, response) {
+    this.#send({ toolResponse: { functionResponses: [{ id, name, response }] } });
   }
 
   /** @param {Buffer} pcm PCM 16 bits, 16 kHz, mono */
