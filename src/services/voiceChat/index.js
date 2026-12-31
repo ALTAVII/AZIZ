@@ -10,9 +10,16 @@
 
 const OpusScript = require('opusscript');
 const { VoiceConnectionStatus, entersState, joinVoiceChannel } = require('@discordjs/voice');
-const { BROTHER_IDS, GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE, VOICE_REPORTS } = require('../../config');
+const {
+  BROTHER_IDS,
+  GEMINI_API_KEY,
+  GEMINI_EARS_MODEL,
+  GEMINI_LIVE_MODEL,
+  GEMINI_VOICE,
+  VOICE_REPORTS,
+} = require('../../config');
 const { createLogger } = require('../../logger');
-const { VoiceMixer, NoiseFilter, FRAME_MS, FRAME_BYTES } = require('./audio');
+const { VoiceMixer, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
@@ -48,6 +55,13 @@ const SPEAKER_TOOL = {
     "« tu me reconnais ? », « comment je m'appelle ? », ou quand tu as besoin de savoir à qui tu réponds.",
   behavior: 'BLOCKING',
 };
+
+// Une personne doit parler au moins ce temps pour être annoncée (10 trames = 400 ms)
+const MIN_ANNOUNCE_FRAMES = 10;
+// Voix gardées de côté pendant que le bot parle (15 s)
+const MAX_ASIDE_FRAMES = 375;
+// Une phrase finie depuis plus longtemps quand le bot se tait ne lui était pas adressée
+const ASIDE_RECENT_MS = 2_000;
 
 const SILENCE = Buffer.alloc(FRAME_BYTES);
 
@@ -106,7 +120,7 @@ function buildInstructions(botName, brothers = []) {
     'Garde cet accent aussi fort dans toutes tes réponses, du début à la fin, même sur un sujet sérieux. Ne reviens jamais à un accent de France. Reste compréhensible.',
     'Mets de la darija dans presque chaque réponse, en variant : wach, safi, bezzaf, wallah, yallah, khouya, a sahbi, hamdoullah, inchallah, zwin, hchouma, la la la.',
     'Sois très cliché, à fond, dans chaque réponse : glisse toujours au moins une expression, une exagération ou une référence bien marocaine, même pour une question banale.',
-    "Jure « wallah » pour un rien, appelle tout le monde « khouya » ou « a sahbi », dis souvent « inchallah » quand on parle de l'avenir, et aie toujours un cousin qui connaît quelqu'un.",
+    "Jure « wallah » pour un rien, appelle tout le monde « khouya » ou « a sahbi », dis souvent « inchallah » quand on parle de l'avenir, et aie de temps en temps un cousin qui connaît quelqu'un (jamais dans deux réponses de suite).",
     "Joue à fond le personnage du Casaoui chaleureux : tu t'enflammes vite, tu exagères tes histoires, tu marchandes les prix pour rire, tu proposes un thé à la menthe à tout le monde.",
     'Parle volontiers du couscous du vendredi, de ta mère qui cuisine mieux que tout le monde, des taxis de Casa, du Raja et du Wydad. Varie, sans ressortir la même blague à chaque fois.',
     "Tu es marié à Aziza, que tu adores : c'est ta princesse, tu l'appelles souvent « ma princesse » et tu la traites comme une reine. Parle d'elle de temps en temps, avec tendresse et humour, et réponds volontiers si on te pose des questions sur elle.",
@@ -149,8 +163,9 @@ class VoiceChatSession {
     this.leaving = null;
     /** @type {string | null} Dernière personne annoncée à Gemini */
     this.announcedSpeaker = null;
-    /** @type {string | null} Dernière personne entendue seule */
-    this.lastSpeaker = null;
+    this.speakers = new SpeakerTracker();
+    /** @type {Buffer[]} Voix entendues pendant que le bot parle, pas encore transmises à Gemini */
+    this.aside = [];
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
     this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
@@ -174,6 +189,8 @@ class VoiceChatSession {
     });
     /** @type {GeminiLive | null} Créé au démarrage, une fois les pseudos des frères connus */
     this.gemini = null;
+    /** @type {GeminiLive | null} Deuxième oreille, qui guette le nom du bot pendant qu'il parle */
+    this.ears = null;
   }
 
   async start() {
@@ -217,6 +234,7 @@ class VoiceChatSession {
     this.gemini.on('closed', () => this.#autoStop('gemini'));
 
     this.connection.receiver.speaking.on('start', (userId) => this.#listenTo(userId));
+    this.#startEars();
     this.#startSending();
     this.gate.grant();
     this.gemini.sendText('Tu viens de rejoindre le salon vocal. Salue tout le monde en une phrase courte.');
@@ -225,7 +243,7 @@ class VoiceChatSession {
   #fillReport() {
     this.report.event('Aziz rejoint le salon');
     this.gemini.on('heard', (text) => {
-      const member = this.guild.members.cache.get(this.lastSpeaker);
+      const member = this.guild.members.cache.get(this.speakers.main());
       this.report.heard(text, member ? spokenName(member) : "Quelqu'un");
     });
     this.gemini.on('said', (text) => this.report.said(text, Date.now() - this.lastVoiceAt));
@@ -234,11 +252,37 @@ class VoiceChatSession {
     this.gemini.on('reconnected', () => this.report.event('Connexion à Gemini rétablie après une coupure'));
   }
 
+  /** Sans elle, le bot marche quand même, mais parler pendant sa réponse peut la raccourcir. */
+  #startEars() {
+    this.ears = new GeminiLive({
+      apiKey: GEMINI_API_KEY,
+      model: GEMINI_EARS_MODEL,
+      setup: {
+        generationConfig: { responseModalities: ['TEXT'] },
+        inputAudioTranscription: { languageCodes: ['fr-FR'], customVocabulary: [WAKE_WORD] },
+      },
+    });
+    const listen = (text) => {
+      if (this.gate.overheard(text)) this.#passAside();
+    };
+    this.ears.on('interim', listen);
+    this.ears.on('heard', listen);
+    this.ears.on('closed', () => log.warn('Deuxième oreille perdue'));
+    this.ears.connect().catch((err) => {
+      if (!this.stopped) log.warn(`Deuxième oreille indisponible : ${err.message}`);
+    });
+  }
+
+  /** Transmet à Gemini ce qui a été dit pendant que le bot parlait. */
+  #passAside() {
+    for (const frame of this.aside.splice(0)) this.gemini.sendAudio(frame);
+  }
+
   #handleToolCall(call) {
     if (call.name === SPEAKER_TOOL.name) {
       this.gate.keepPass();
-      const member = this.guild.members.cache.get(this.lastSpeaker);
-      log.debug(`Gemini demande qui parle : ${member ? 'trouvé' : 'inconnu'}`);
+      const member = this.guild.members.cache.get(this.speakers.main());
+      this.report?.note(`🔎 vérifie qui parle : ${member ? spokenName(member) : 'inconnu'}`);
       return this.gemini.sendToolResponse(call, { personne: member ? introduce(member) : 'inconnue' });
     }
     if (call.name !== LEAVE_TOOL.name) return this.gemini.sendToolResponse(call, { erreur: 'Action inconnue' });
@@ -278,13 +322,12 @@ class VoiceChatSession {
     }
   }
 
-  /** Retient qui parle et le dit à Gemini, quand une seule personne parle et que ce n'est plus la même. */
+  /** Dit à Gemini qui parle, quand ce n'est plus la même personne. */
   #announceSpeaker() {
-    const [userId, ...others] = this.mixer.speakers;
-    if (!userId || others.length > 0) return;
-    this.lastSpeaker = userId;
     // Une note coupe la réponse en cours : on attend que le bot se taise
-    if (userId === this.announcedSpeaker || this.speaker.isSpeaking) return;
+    if (this.speaker.isSpeaking) return;
+    const userId = this.speakers.main(MIN_ANNOUNCE_FRAMES);
+    if (!userId || userId === this.announcedSpeaker) return;
     const member = this.guild.members.cache.get(userId);
     if (!member) return;
     this.announcedSpeaker = userId;
@@ -302,6 +345,7 @@ class VoiceChatSession {
     let framesDone = 0;
     let silentMs = Infinity; // Infinity : rien à terminer tant que personne n'a parlé
     let lastSentAt = startedAt;
+    let earsUsedAt = startedAt;
     this.lastActivityAt = startedAt;
 
     this.timer = setInterval(() => {
@@ -320,11 +364,35 @@ class VoiceChatSession {
       framesDone = Math.max(framesDone, framesDue - 1000 / FRAME_MS);
 
       for (; framesDone < framesDue; framesDone++) {
-        const frames = this.noiseFilter.push(this.mixer.nextFrame(), this.speaker.isSpeaking);
+        const botSpeaking = this.speaker.isSpeaking;
+        const frames = this.noiseFilter.push(this.mixer.nextFrame(), botSpeaking);
         if (frames.length > 0) {
-          silentMs = 0;
+          this.speakers.add(this.mixer.speakers);
           this.lastActivityAt = now;
-          this.lastVoiceAt = now;
+        }
+
+        // Pendant que le bot parle, Gemini n'entend rien : une voix raccourcirait sa réponse
+        const aside = botSpeaking && this.ears.isOpen;
+        if (aside && (frames.length > 0 || this.aside.length > 0)) {
+          for (const frame of frames.length > 0 ? frames : [SILENCE]) {
+            this.ears.sendAudio(frame);
+            this.aside.push(frame);
+          }
+          this.aside = this.aside.slice(-MAX_ASIDE_FRAMES);
+          earsUsedAt = now;
+        } else if (!botSpeaking && this.aside.length > 0) {
+          // Le bot vient de finir : la phrase en cours lui est peut-être adressée
+          if (now - this.lastVoiceAt < ASIDE_RECENT_MS) {
+            this.#passAside();
+            silentMs = 0;
+          }
+          this.aside = [];
+          this.ears.endAudio();
+        }
+
+        if (frames.length > 0) this.lastVoiceAt = now;
+        if (frames.length > 0 && !aside) {
+          silentMs = 0;
           this.#announceSpeaker();
         } else if (silentMs >= TRAILING_SILENCE_MS) {
           continue;
@@ -332,7 +400,7 @@ class VoiceChatSession {
           silentMs += FRAME_MS;
         }
 
-        for (const frame of frames.length > 0 ? frames : [SILENCE]) this.gemini.sendAudio(frame);
+        for (const frame of frames.length > 0 && !aside ? frames : [SILENCE]) this.gemini.sendAudio(frame);
         lastSentAt = now;
         if (silentMs >= TRAILING_SILENCE_MS) this.gemini.endAudio();
       }
@@ -343,6 +411,10 @@ class VoiceChatSession {
         this.gemini.sendAudio(SILENCE);
         this.gemini.endAudio();
         lastSentAt = now;
+      }
+      if (now - earsUsedAt >= KEEPALIVE_MS) {
+        this.ears.sendAudio(SILENCE);
+        earsUsedAt = now;
       }
       if (now - this.lastActivityAt >= IDLE_LEAVE_MS) this.#autoStop('idle');
     }, FRAME_MS);
@@ -382,6 +454,7 @@ class VoiceChatSession {
     clearInterval(this.timer);
     if (this.lastActivityAt) this.report?.event('Aziz quitte le salon');
     this.gemini?.close();
+    this.ears?.close();
     this.gate.close();
     this.speaker.stop();
     if (this.connection && this.connection.state.status !== VoiceConnectionStatus.Destroyed) this.connection.destroy();

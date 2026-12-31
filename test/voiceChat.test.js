@@ -5,7 +5,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { WebSocketServer } = require('ws');
-const { VoiceMixer, NoiseFilter, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
+const {
+  VoiceMixer,
+  NoiseFilter,
+  SpeakerTracker,
+  OutputResampler,
+  FRAME_BYTES,
+} = require('../src/services/voiceChat/audio');
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
@@ -233,6 +239,15 @@ test('le rapport garde seulement ce qui concerne le bot', (t) => {
   report.replyCut();
   assert.match(written(), /Lea : et ta femme \?\n.*Ma princesse \(0\.8 s, coupé\)\n$/);
 
+  report.heard('Aziz, raconte', 'Karim');
+  report.heard("j'ai un secret", 'Lea');
+  report.note('🔎 vérifie');
+  report.said("L'autre jour", 500);
+  report.heard('Aziz, tais-toi', 'Karim');
+  report.flush();
+  assert.match(written(), /Karim : Aziz, raconte\n.*Karim : Aziz, tais-toi\n.*🔎 vérifie\n.*L'autre jour/);
+  assert.doesNotMatch(written(), /secret/);
+
   report.heard('Aziz, pars', 'Karim');
   report.event('Départ demandé', true);
   assert.match(written(), /Karim : Aziz, pars\n.*— Départ demandé\n$/);
@@ -386,4 +401,46 @@ test('chaque discussion a son propre rapport, même le même jour', (t) => {
   );
   assert.match(fs.readFileSync(files[0], 'utf8'), /premier\n.*suite\n$/);
   assert.doesNotMatch(fs.readFileSync(files[1], 'utf8'), /premier|suite/);
+});
+
+test('SpeakerTracker ignore un bref bruit de micro et suit le changement de personne', () => {
+  const speakers = new SpeakerTracker();
+  let now = 0;
+  const talk = (id, frames) => {
+    for (let i = 0; i < frames; i++) speakers.add([id], (now += 40));
+  };
+  assert.equal(speakers.main(), null);
+  talk('alta', 40);
+  talk('kykzer', 3);
+  assert.equal(speakers.main(), 'alta');
+  talk('kykzer', 30);
+  assert.equal(speakers.main(10), 'kykzer');
+  now += 5_000;
+  talk('alta', 3);
+  assert.equal(speakers.main(), 'alta');
+  assert.equal(speakers.main(10), null);
+});
+
+test('WakeGate : appelé pendant sa réponse, le bot se tait puis répond', () => {
+  const log = [];
+  let speaking = true;
+  const gate = new WakeGate({
+    onAudio: (pcm) => log.push(pcm),
+    onEnd: () => log.push('fin'),
+    onCut: () => log.push('coupé'),
+    onBlocked: () => log.push('bloqué'),
+    isSpeaking: () => speaking,
+  });
+  gate.grant();
+  gate.audio('histoire');
+  assert.equal(gate.overheard('il est trop drôle'), false);
+  assert.equal(gate.overheard('Aziz, quelle'), true);
+  speaking = false;
+  assert.equal(gate.overheard('Aziz, quelle heure'), false);
+  gate.audio('suite jetée');
+  gate.end();
+  gate.heard('Aziz, quelle heure est-il ?');
+  gate.audio('midi');
+  gate.end();
+  assert.deepEqual(log, ['histoire', 'coupé', 'midi', 'fin']);
 });

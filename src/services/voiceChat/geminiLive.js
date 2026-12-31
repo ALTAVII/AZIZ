@@ -4,7 +4,7 @@
 //
 // Événements émis :
 //   'audio' (Buffer PCM 24 kHz mono), 'interrupted', 'turnComplete',
-//   'heard' et 'said' (transcriptions, si `transcribe` est activé),
+//   'heard' et 'said' (transcriptions, si `transcribe` est activé), 'interim' (transcription provisoire),
 //   'toolCall' ({ id, name, args }, à qui répondre avec sendToolResponse),
 //   'reconnected' (connexion rétablie), 'closed' (connexion perdue définitivement)
 // ============================================================
@@ -23,7 +23,7 @@ const STABLE_AFTER_MS = 30_000;
 
 class GeminiLive extends EventEmitter {
   /**
-   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], transcribe?: boolean, endpoint?: string, retryDelayMs?: number }} options
+   * @param {{ apiKey: string, model: string, voice: string, instructions: string, tools?: object[], transcribe?: boolean, setup?: object, endpoint?: string, retryDelayMs?: number }} options
    */
   constructor({
     apiKey,
@@ -32,17 +32,22 @@ class GeminiLive extends EventEmitter {
     instructions,
     tools = [],
     transcribe = false,
+    setup = null, // remplace toute la configuration de conversation
     endpoint = ENDPOINT,
     retryDelayMs = 1000,
   }) {
     super();
-    this.options = { apiKey, model, voice, instructions, tools, transcribe, endpoint, retryDelayMs };
+    this.options = { apiKey, model, voice, instructions, tools, transcribe, setup, endpoint, retryDelayMs };
     this.socket = null;
     this.pendingSocket = null;
     this.resumeHandle = null;
     this.failures = 0;
     this.reconnecting = false;
     this.closed = false;
+  }
+
+  get isOpen() {
+    return this.socket?.readyState === WebSocket.OPEN;
   }
 
   /** Ouvre la session ; rejette si Gemini refuse la connexion (clé invalide, quota…). */
@@ -55,7 +60,8 @@ class GeminiLive extends EventEmitter {
   }
 
   #setupMessage() {
-    const { model, voice, instructions, tools, transcribe } = this.options;
+    const { model, voice, instructions, tools, transcribe, setup } = this.options;
+    if (setup) return { setup: { model: `models/${model}`, ...setup } };
     return {
       setup: {
         model: `models/${model}`,
@@ -136,6 +142,7 @@ class GeminiLive extends EventEmitter {
 
     const content = message.serverContent;
     if (content) {
+      if (content.interimInputTranscription?.text) this.emit('interim', content.interimInputTranscription.text);
       if (content.inputTranscription?.text) this.emit('heard', content.inputTranscription.text);
       if (content.outputTranscription?.text) this.emit('said', content.outputTranscription.text);
       if (content.interrupted) this.emit('interrupted');
@@ -186,7 +193,7 @@ class GeminiLive extends EventEmitter {
   }
 
   #send(message) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    if (this.isOpen) this.socket.send(JSON.stringify(message));
   }
 
   #sendInput(realtimeInput) {

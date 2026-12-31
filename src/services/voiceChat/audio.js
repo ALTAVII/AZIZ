@@ -71,6 +71,41 @@ class VoiceMixer {
   }
 }
 
+// On juge qui parle sur les 2 dernières secondes de voix, sans remonter à plus de 3 secondes
+const TRACKED_FRAMES = 50;
+const TRACKED_MS = 3_000;
+
+/** Retient qui a le plus parlé récemment : un bruit de micro ne suffit pas à changer de personne. */
+class SpeakerTracker {
+  constructor() {
+    /** @type {{ ids: string[], at: number }[]} */
+    this.frames = [];
+  }
+
+  /** @param {string[]} ids Personnes entendues dans une trame */
+  add(ids, now = Date.now()) {
+    this.frames.push({ ids, at: now });
+    this.frames = this.frames.slice(-TRACKED_FRAMES).filter(({ at }) => now - at <= TRACKED_MS);
+  }
+
+  /**
+   * @param {number} [minFrames] Nombre de trames exigé
+   * @returns {string | null}
+   */
+  main(minFrames = 1) {
+    const counts = new Map();
+    let best = null;
+    for (const { ids } of this.frames) {
+      for (const id of ids) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+        // À égalité, la personne la plus récente l'emporte
+        if (counts.get(id) >= (counts.get(best) ?? 0)) best = id;
+      }
+    }
+    return best && counts.get(best) >= minFrames ? best : null;
+  }
+}
+
 // Pendant que le bot parle, un son plus court est pris pour un bruit
 const MIN_VOICE_FRAMES = 10;
 const FILTER_RESET_FRAMES = 15;
@@ -129,4 +164,4 @@ class OutputResampler {
   }
 }
 
-module.exports = { VoiceMixer, NoiseFilter, OutputResampler, FRAME_MS, FRAME_BYTES };
+module.exports = { VoiceMixer, NoiseFilter, SpeakerTracker, OutputResampler, FRAME_MS, FRAME_BYTES };

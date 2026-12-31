@@ -21,6 +21,8 @@ module.exports = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GEMINI_LIVE_MODEL: process.env.GEMINI_LIVE_MODEL || 'gemini-live-1',
   GEMINI_VOICE: process.env.GEMINI_VOICE || 'Puck',
+  // Transcrit ce qui est dit pendant que le bot parle, pour savoir si on l'appelle
+  GEMINI_EARS_MODEL: process.env.GEMINI_EARS_MODEL || 'gemini-transcribe-live-1',
   // Rapport écrit des échanges vocaux avec le bot (VOICE_REPORTS=off pour le couper)
   VOICE_REPORTS: process.env.VOICE_REPORTS !== 'off',
   // Membres que le bot considère comme ses vrais frères en vocal

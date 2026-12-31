@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { ROOT } = require('../../config');
 const { createLogger } = require('../../logger');
-const { WAKE, NEW_SENTENCE_MS } = require('./wakeGate');
+const { WAKE, ONLY_WAKE, NEW_SENTENCE_MS } = require('./wakeGate');
 
 const log = createLogger('rapport');
 
@@ -44,6 +44,8 @@ class ConversationReport {
     clearTimeout(this.timer);
     /** @type {{ name: string, text: string }[]} */
     this.heardParts = [];
+    /** @type {string[]} */
+    this.notes = [];
     this.reply = '';
     this.cut = false;
     this.delayMs = null;
@@ -77,6 +79,11 @@ class ConversationReport {
     this.reply += text;
   }
 
+  /** Détail ajouté à l'échange en cours. */
+  note(text) {
+    this.notes.push(text);
+  }
+
   replyDone() {
     if (this.reply) this.#flushIn(LATE_TEXT_MS);
   }
@@ -102,14 +109,16 @@ class ConversationReport {
    * @param {boolean} [obeyed] Le bot a obéi au lieu de répondre
    */
   flush(obeyed = false) {
-    const { reply, cut, delayMs } = this;
-    const wakeIndex = this.heardParts.findLastIndex(({ text }) => WAKE.test(text));
-    // Ce qui a été dit avant l'appel ne concerne pas le bot
-    const parts = this.heardParts.slice(wakeIndex === -1 ? -1 : wakeIndex);
+    const { reply, cut, delayMs, heardParts, notes } = this;
+    const called = heardParts.some(({ text }) => WAKE.test(text));
+    // Seules les phrases où on l'appelle le concernent, et celle qui suit un « Aziz » tout seul
+    const parts = called
+      ? heardParts.filter(({ text }, i) => WAKE.test(text) || ONLY_WAKE.test(heardParts[i - 1]?.text ?? ''))
+      : heardParts.slice(-1);
     this.#reset();
-    if (!reply && wakeIndex === -1) return;
+    if (!reply && !called) return;
 
-    const lines = parts.map(({ name, text }) => `${name} : ${clean(text)}`);
+    const lines = parts.map(({ name, text }) => `${name} : ${clean(text)}`).concat(notes);
     if (!reply && !obeyed) lines.push('⚠️ pas de réponse');
     if (reply) {
       const details = [parts.length > 0 && `${(delayMs / 1000).toFixed(1)} s`, cut && 'coupé'].filter(Boolean);

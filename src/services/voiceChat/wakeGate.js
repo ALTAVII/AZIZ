@@ -75,7 +75,7 @@ class WakeGate {
     this.sentence = '';
 
     if (this.turn && !this.turn.allowed && !this.turn.muted) return this.#release();
-    const answering = this.turn && now - this.turn.startedAt < SAME_CALL_MS;
+    const answering = this.turn && !this.turn.muted && now - this.turn.startedAt < SAME_CALL_MS;
     if (answering) return;
     if (this.handlers.isSpeaking()) {
       // On l'appelle pendant qu'il parle : il s'arrête pour écouter
@@ -83,6 +83,19 @@ class WakeGate {
       this.handlers.onCut();
     }
     this.grant();
+  }
+
+  /**
+   * Transcription de ce qui est dit pendant que le bot parle (Gemini, lui, ne l'entend pas).
+   * @returns {boolean} true si on l'appelle : il se tait, et la phrase doit être transmise à Gemini
+   */
+  overheard(text) {
+    if (!WAKE.test(text) || !this.handlers.isSpeaking()) return false;
+    if (this.turn) this.turn.muted = true;
+    this.sentence = '';
+    this.handlers.onCut();
+    this.grant();
+    return true;
   }
 
   #hush() {
@@ -157,4 +170,4 @@ class WakeGate {
   }
 }
 
-module.exports = { WakeGate, WAKE, NEW_SENTENCE_MS };
+module.exports = { WakeGate, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };
