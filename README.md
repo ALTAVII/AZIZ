@@ -132,7 +132,7 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 - **Arrivées** : Aziz salue en quelques mots les personnes qui rejoignent le salon, dès qu'il y a un silence.
 - **Commandes à la voix** : « Aziz, rappelle-moi dans 10 minutes de… », « Aziz, rends Thomas muet ». Les droits sont ceux des commandes slash (`access`), vérifiés sur la personne dont la voix contient l'ordre. Disponibles : `/rappel`, `/info`, `/avatar`, `/jouer`, `/stop`, `/musique`, `/son`, `/timeout`, `/untimeout`, `/warn`, `/kick` (après confirmation), et déconnecter quelqu'un du vocal (permission Déplacer des membres). `VOICE_COMMANDS=off` dans `.env` les désactive.
 - **Recherche Google** : Aziz cherche sur Internet quand on lui pose une question sur l'actualité ou sur quelque chose qu'il ne connaît pas. Au-delà du quota gratuit de Google, les recherches sont payantes si la facturation est activée. `VOICE_SEARCH=off` dans `.env` la désactive.
-- **Rapports** : les phrases où on appelle Aziz et ses réponses sont notées par écrit dans `rapports/`, un fichier par discussion, et affichées dans la console en direct. Les fichiers sont effacés après 7 jours (le bot l'annonce en arrivant). Un admin reçoit les 10 derniers en privé en écrivant `@Aziz rapport`. `VOICE_REPORTS=off` dans `.env` les désactive.
+- **Rapports** : rien n'est noté par défaut. Avec `@Aziz viens --rapport`, les phrases où on appelle Aziz et ses réponses sont notées par écrit dans `rapports/`, un fichier par discussion, et affichées dans la console en direct. Les fichiers sont effacés après 7 jours (le bot l'annonce en arrivant). Un admin reçoit les 10 derniers en privé en écrivant `@Aziz rapport`. `VOICE_REPORTS=off` dans `.env` les interdit.
 
 ## Système `/aéroport` (Arrivée / Départ)
 

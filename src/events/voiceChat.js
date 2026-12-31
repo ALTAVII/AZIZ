@@ -1,5 +1,5 @@
 // ============================================================
-// Discussion vocale : « @Aziz viens » / « @Aziz pars » / « @Aziz rapport »
+// Discussion vocale : « @Aziz viens » / « @Aziz viens --rapport » / « @Aziz pars » / « @Aziz rapport »
 // ============================================================
 
 const { ChannelType, Events } = require('discord.js');
@@ -36,6 +36,13 @@ function parseVoiceRequest(content, mentionIds) {
   return KEYWORDS.get(firstWord?.toLowerCase()) ?? null;
 }
 
+/**
+ * « @bot viens --rapport » : les échanges de ce vocal sont notés.
+ * Les téléphones remplacent souvent « -- » par un tiret long.
+ * @param {string} content
+ */
+const wantsReport = (content) => /viens\s*[-–—]*\s*rapport(?!\p{L})/iu.test(content);
+
 const reply = (message, content) => message.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
 
 async function join(message) {
@@ -64,9 +71,10 @@ async function join(message) {
   const onAutoStop = (reason) => {
     message.channel.send(AUTO_STOP_TEXT[reason]).catch((err) => log.debug(`Message impossible : ${err.message}`));
   };
-  const starting = voiceChat.startSession(channel, onAutoStop, message.channel);
+  const withReport = VOICE_REPORTS && wantsReport(message.content);
+  const starting = voiceChat.startSession(channel, onAutoStop, { textChannel: message.channel, withReport });
   const [notice, start] = await Promise.allSettled([
-    reply(message, `🎙️ Je me connecte au vocal.${VOICE_REPORTS ? " Nos échanges sont notés pour m'améliorer." : ''}`),
+    reply(message, `🎙️ Je me connecte au vocal.${withReport ? " Nos échanges sont notés pour m'améliorer." : ''}`),
     starting,
   ]);
 
@@ -95,7 +103,8 @@ const MAX_REPORTS = 10;
 async function sendReports(message) {
   if (!canUse(message, 'admin')) return reply(message, '❌ Les rapports sont réservés aux admins.');
   const files = listReports(message.guildId).slice(-MAX_REPORTS);
-  if (files.length === 0) return reply(message, '📭 Aucun rapport pour le moment.');
+  if (files.length === 0)
+    return reply(message, '📭 Aucun rapport pour le moment. Fais-moi venir avec `viens --rapport` pour en avoir un.');
   try {
     await message.author.send({ content: '📝 Mes derniers vocaux, un fichier par discussion :', files });
   } catch (err) {
@@ -126,3 +135,4 @@ module.exports = [
   { name: Events.VoiceStateUpdate, execute: voiceChat.handleVoiceState },
 ];
 module.exports.parseVoiceRequest = parseVoiceRequest;
+module.exports.wantsReport = wantsReport;

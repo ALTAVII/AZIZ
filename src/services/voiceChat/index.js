@@ -5,7 +5,7 @@
 //   Gemini Live → PCM 24 kHz → 48 kHz stéréo → salon vocal
 //
 // Une seule discussion par serveur. L'audio n'est jamais enregistré ; les échanges avec le
-// bot sont notés par écrit si VOICE_REPORTS est activé (voir report.js).
+// bot sont notés par écrit si on le demande (« @Aziz viens --rapport », voir report.js).
 // ============================================================
 
 const OpusScript = require('opusscript');
@@ -17,7 +17,6 @@ const {
   GEMINI_LIVE_MODEL,
   GEMINI_VOICE,
   VOICE_COMMANDS,
-  VOICE_REPORTS,
   VOICE_SEARCH,
 } = require('../../config');
 const { createLogger } = require('../../logger');
@@ -201,9 +200,11 @@ class VoiceChatSession {
   /**
    * @param {import('discord.js').VoiceChannel} channel
    * @param {(reason: 'idle' | 'gemini') => void} onAutoStop Prévenu quand le bot part de lui-même
-   * @param {import('discord.js').TextBasedChannel} [textChannel] Où écrire ce que les commandes affichent
+   * @param {object} [options]
+   * @param {import('discord.js').TextBasedChannel} [options.textChannel] Où écrire ce que les commandes affichent
+   * @param {boolean} [options.withReport] Noter les échanges de cette discussion
    */
-  constructor(channel, onAutoStop, textChannel = channel) {
+  constructor(channel, onAutoStop, { textChannel = channel, withReport = false } = {}) {
     this.guild = channel.guild;
     this.channelId = channel.id;
     this.onAutoStop = onAutoStop;
@@ -235,7 +236,7 @@ class VoiceChatSession {
     this.unknownCallerAt = 0;
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
-    this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
+    this.report = withReport ? new ConversationReport(this.guild.id) : null;
     /** @type {{ member: import('discord.js').GuildMember, at: number }[]} Arrivées à saluer au prochain silence */
     this.pendingArrivals = [];
     /** @type {Map<string, number>} Dernier salut de chaque personne */
@@ -681,8 +682,8 @@ const getSession = (guildId) => sessions.get(guildId);
  * @param {import('discord.js').VoiceChannel} channel
  * @param {(reason: 'idle' | 'gemini') => void} onAutoStop
  */
-async function startSession(channel, onAutoStop, textChannel) {
-  const session = new VoiceChatSession(channel, onAutoStop, textChannel);
+async function startSession(channel, onAutoStop, options) {
+  const session = new VoiceChatSession(channel, onAutoStop, options);
   // Enregistrée avant la connexion : deux « viens » simultanés ne créent pas deux discussions
   sessions.set(channel.guild.id, session);
   try {

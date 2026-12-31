@@ -27,7 +27,7 @@ module.exports = {
   VOICE_SEARCH: process.env.VOICE_SEARCH !== 'off',
   // Commandes du bot données à la voix, avec les droits de la personne (VOICE_COMMANDS=off pour les couper)
   VOICE_COMMANDS: process.env.VOICE_COMMANDS !== 'off',
-  // Rapport écrit des échanges vocaux avec le bot (VOICE_REPORTS=off pour le couper)
+  // Rapports écrits, seulement pour « @Aziz viens --rapport » (VOICE_REPORTS=off pour les interdire)
   VOICE_REPORTS: process.env.VOICE_REPORTS !== 'off',
   // Membres que le bot considère comme ses vrais frères en vocal
   BROTHER_IDS: ['1096425934011244554', '741417135879749802'],

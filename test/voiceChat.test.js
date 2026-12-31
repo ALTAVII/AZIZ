@@ -18,7 +18,7 @@ const { ConversationReport, listReports, deleteOldReports } = require('../src/se
 const { EventEmitter } = require('node:events');
 const { Ears } = require('../src/services/voiceChat/ears');
 const { WakeGate, NameSpotter, orderAfterName } = require('../src/services/voiceChat/wakeGate');
-const { parseVoiceRequest } = require('../src/events/voiceChat');
+const { parseVoiceRequest, wantsReport } = require('../src/events/voiceChat');
 
 const BOT = '111';
 const ROLE = '222';
@@ -555,6 +555,16 @@ test('la recherche Google est déclarée avec les actions, et signalée quand el
   client.close();
   without.close();
   server.close();
+});
+
+test('le rapport ne se fait que si on le demande en faisant venir le bot', () => {
+  for (const text of ['viens --rapport', 'viens -- rapport', 'VIENS —Rapport', 'viens – rapport', 'viens rapport']) {
+    assert.equal(wantsReport(`<@111> ${text}`), true, text);
+    assert.equal(parse(`<@111> ${text}`), 'join', text);
+  }
+  for (const text of ['viens', 'viens stp', 'viens voir le rapport', 'viens --rapporteur', 'rapport']) {
+    assert.equal(wantsReport(`<@111> ${text}`), false, text);
+  }
 });
 
 test('orderAfterName donne la suite du dernier appel', () => {
