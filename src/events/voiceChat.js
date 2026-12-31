@@ -63,7 +63,7 @@ async function join(message) {
   const [notice, start] = await Promise.allSettled([
     reply(
       message,
-      `🎙️ J'arrive dans <#${channel.id}> ! Parlez-moi normalement, et \`@${message.client.user.username} pars\` pour me faire partir.\n` +
+      `🎙️ J'arrive dans <#${channel.id}> ! Commencez par « Aziz » pour me parler (« Aziz, est-ce que tu peux… »), et \`@${message.client.user.username} pars\` pour me faire partir.\n` +
         '-# Tant que je suis là, les voix du salon sont envoyées à Google Gemini pour que je puisse répondre.',
     ),
     starting,
