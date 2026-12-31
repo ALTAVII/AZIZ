@@ -15,7 +15,7 @@ const {
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
 const { buildInstructions, findBrothers } = require('../src/services/voiceChat');
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
-const { WakeGate, NameSpotter } = require('../src/services/voiceChat/wakeGate');
+const { WakeGate, NameSpotter, orderAfterName } = require('../src/services/voiceChat/wakeGate');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -409,6 +409,26 @@ test('chaque discussion a son propre rapport, même le même jour', (t) => {
   );
   assert.match(fs.readFileSync(files[0], 'utf8'), /premier\n.*suite\n$/);
   assert.doesNotMatch(fs.readFileSync(files[1], 'utf8'), /premier|suite/);
+});
+
+test('SpeakerTracker ne prend pas un micro resté ouvert pour la personne qui parle', () => {
+  const speakers = new SpeakerTracker();
+  let now = 0;
+  const levels = new Map([
+    ['alta', 80],
+    ['thomas', 1500],
+  ]);
+  for (let i = 0; i < 30; i++) speakers.add(['alta'], (now += 40), levels);
+  for (let i = 0; i < 20; i++) speakers.add(['thomas', 'alta'], (now += 40), levels);
+  assert.equal(speakers.main(10), 'thomas');
+  // Un choc bref et fort ne suffit pas
+  for (let i = 0; i < 3; i++) speakers.add(['alta'], (now += 40), new Map([['alta', 20000]]));
+  assert.equal(speakers.main(), 'thomas');
+});
+
+test('orderAfterName donne la suite du dernier appel', () => {
+  assert.equal(orderAfterName('oh là là'), null);
+  assert.equal(orderAfterName('Aziz, Aziz, tais-toi'), ', tais-toi');
 });
 
 test('SpeakerTracker ignore un bref bruit de micro et suit le changement de personne', () => {

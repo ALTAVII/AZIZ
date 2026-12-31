@@ -23,6 +23,8 @@ class VoiceMixer {
     this.voices = new Map();
     /** @type {string[]} ID des personnes entendues dans la dernière trame */
     this.speakers = [];
+    /** @type {Map<string, number>} Volume moyen de chacune dans cette trame */
+    this.levels = new Map();
   }
 
   /**
@@ -47,6 +49,7 @@ class VoiceMixer {
   nextFrame() {
     const sum = new Int32Array(FRAME_BYTES / 2);
     this.speakers = [];
+    this.levels = new Map();
 
     for (const [userId, voice] of this.voices) {
       if (!voice.playing) {
@@ -57,8 +60,14 @@ class VoiceMixer {
 
       const chunk = voice.data.subarray(0, FRAME_BYTES);
       voice.data = voice.data.subarray(chunk.length);
-      for (let i = 0; i + 1 < chunk.length; i += 2) sum[i / 2] += chunk.readInt16LE(i);
+      let volume = 0;
+      for (let i = 0; i + 1 < chunk.length; i += 2) {
+        const sample = chunk.readInt16LE(i);
+        sum[i / 2] += sample;
+        volume += Math.abs(sample);
+      }
       this.speakers.push(userId);
+      this.levels.set(userId, volume / (FRAME_BYTES / 2));
 
       if (voice.data.length === 0) this.voices.delete(userId);
     }
@@ -74,17 +83,26 @@ class VoiceMixer {
 // On juge qui parle sur les 2 dernières secondes de voix, sans remonter à plus de 3 secondes
 const TRACKED_FRAMES = 50;
 const TRACKED_MS = 3_000;
+// Au-delà, parler plus fort ne compte pas plus : un choc sur un micro reste un bruit bref
+const MAX_LEVEL = 2_000;
 
-/** Retient qui a le plus parlé récemment : un bruit de micro ne suffit pas à changer de personne. */
+/**
+ * Retient qui a le plus parlé récemment : un bruit de micro ne suffit pas à changer de personne.
+ * Le volume compte, sinon un micro resté ouvert (souffle, clavier) passerait pour la personne qui parle.
+ */
 class SpeakerTracker {
   constructor() {
-    /** @type {{ ids: string[], at: number }[]} */
+    /** @type {{ ids: string[], at: number, levels?: Map<string, number> }[]} */
     this.frames = [];
   }
 
-  /** @param {string[]} ids Personnes entendues dans une trame */
-  add(ids, now = Date.now()) {
-    this.frames.push({ ids, at: now });
+  /**
+   * @param {string[]} ids Personnes entendues dans une trame
+   * @param {number} [now]
+   * @param {Map<string, number>} [levels] Volume de chacune (sans lui, toutes comptent autant)
+   */
+  add(ids, now = Date.now(), levels = undefined) {
+    this.frames.push({ ids, at: now, levels });
     this.frames = this.frames.slice(-TRACKED_FRAMES).filter(({ at }) => now - at <= TRACKED_MS);
   }
 
@@ -94,12 +112,14 @@ class SpeakerTracker {
    */
   main(minFrames = 1) {
     const counts = new Map();
+    const scores = new Map();
     let best = null;
-    for (const { ids } of this.frames) {
+    for (const { ids, levels } of this.frames) {
       for (const id of ids) {
         counts.set(id, (counts.get(id) ?? 0) + 1);
         // À égalité, la personne la plus récente l'emporte
-        if (counts.get(id) >= (counts.get(best) ?? 0)) best = id;
+        scores.set(id, (scores.get(id) ?? 0) + Math.min(levels?.get(id) ?? 1, MAX_LEVEL));
+        if (scores.get(id) >= (scores.get(best) ?? 0)) best = id;
       }
     }
     return best && counts.get(best) >= minFrames ? best : null;

@@ -44,6 +44,17 @@ class NameSpotter {
     this.seen = final ? 0 : Math.max(this.seen, count);
     return isNew;
   }
+
+  /** Nouvelle phrase, même si la fin de la précédente n'est jamais arrivée. */
+  reset() {
+    this.seen = 0;
+  }
+}
+
+/** Ce qui suit le dernier « Aziz » d'une phrase, ou null si on ne l'appelle pas. */
+function orderAfterName(sentence) {
+  const call = [...sentence.matchAll(WAKE_ALL)].at(-1);
+  return call ? sentence.slice(call.index + call[0].length) : null;
 }
 
 class WakeGate {
@@ -99,7 +110,7 @@ class WakeGate {
     // Le dernier appel compte : « Aziz, c'est nul. Aziz, tais-toi »
     const call = [...this.sentence.matchAll(WAKE_ALL)].at(-1);
     if (call) this.order = this.sentence.slice(call.index + call[0].length);
-    if (this.order !== null && HUSH.test(this.order)) return this.#hush();
+    if (this.order !== null && HUSH.test(this.order)) return this.hush();
 
     if (!call) return;
     this.calledAlone = ONLY_WAKE.test(this.sentence);
@@ -129,7 +140,8 @@ class WakeGate {
     return true;
   }
 
-  #hush() {
+  /** On lui a dit de se taire : rien ne passe jusqu'au prochain appel. */
+  hush() {
     this.sentence = '';
     this.order = null;
     this.passUntil = 0;
@@ -202,4 +214,4 @@ class WakeGate {
   }
 }
 
-module.exports = { WakeGate, NameSpotter, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };
+module.exports = { WakeGate, NameSpotter, orderAfterName, HUSH, WAKE, ONLY_WAKE, NEW_SENTENCE_MS };

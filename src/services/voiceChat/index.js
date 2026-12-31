@@ -23,7 +23,7 @@ const { VoiceMixer, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = requi
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
-const { WakeGate, NameSpotter } = require('./wakeGate');
+const { WakeGate, NameSpotter, orderAfterName, HUSH, WAKE } = require('./wakeGate');
 
 const log = createLogger('vocal');
 
@@ -58,10 +58,17 @@ const SPEAKER_TOOL = {
 
 // Une personne doit parler au moins ce temps pour être annoncée (10 trames = 400 ms)
 const MIN_ANNOUNCE_FRAMES = 10;
+// Délai pour rattacher un appel transcrit par Gemini à une phrase dite pendant que le bot parlait
+const MISSED_CALL_MS = 5_000;
 // Voix gardées de côté pendant que le bot parle (15 s)
 const MAX_ASIDE_FRAMES = 375;
 // Une phrase finie depuis plus longtemps quand le bot se tait ne lui était pas adressée
 const ASIDE_RECENT_MS = 2_000;
+// Appelé pendant qu'il parle, le bot attend la suite de la phrase avant de la transmettre :
+// quelques mots, un silence, ou un délai maximum
+const CALL_WORDS = 3;
+const CALL_SILENCE_MS = 700;
+const CALL_MAX_MS = 5_000;
 
 const PRESENCE_TOOL = {
   name: 'qui_est_la',
@@ -174,6 +181,13 @@ class VoiceChatSession {
     this.speakers = new SpeakerTracker();
     /** @type {Buffer[]} Voix entendues pendant que le bot parle, pas encore transmises à Gemini */
     this.aside = [];
+    /** @type {{ since: number, ready: boolean } | null} On vient de l'appeler pendant qu'il parlait */
+    this.calling = null;
+    this.spotter = new NameSpotter();
+    /** Dernière transcription de la deuxième oreille */
+    this.earsText = '';
+    /** Moment où une phrase est partie à Gemini sans que la deuxième oreille y entende « Aziz » */
+    this.missedAt = 0;
     this.lastVoiceAt = 0;
     /** @type {ConversationReport | null} */
     this.report = VOICE_REPORTS ? new ConversationReport(this.guild.id) : null;
@@ -254,6 +268,10 @@ class VoiceChatSession {
     this.gemini.on('heard', (text) => {
       const member = this.guild.members.cache.get(this.speakers.main());
       this.report.heard(text, member ? spokenName(member) : "Quelqu'un");
+      if (WAKE.test(text) && Date.now() - this.missedAt < MISSED_CALL_MS) {
+        this.missedAt = 0;
+        this.report.note(`👂 appel pas repéré pendant qu'il parlait (deuxième oreille : « ${this.earsText} »)`);
+      }
     });
     this.gemini.on('said', (text) => {
       if (!this.gate.isMuted) this.report.said(text, Date.now() - this.lastVoiceAt);
@@ -270,20 +288,39 @@ class VoiceChatSession {
       model: GEMINI_EARS_MODEL,
       setup: {
         generationConfig: { responseModalities: ['TEXT'] },
-        inputAudioTranscription: { languageCodes: ['fr-FR'] },
+        inputAudioTranscription: { languageCodes: ['fr-FR'], customVocabulary: [WAKE_WORD, `${WAKE_WORD}, tais-toi`] },
       },
     });
-    const spotter = new NameSpotter();
+    const spotter = this.spotter;
     const listen = (text, final) => {
+      this.earsText = text;
+      const isNew = spotter.spot(text, final);
       // Sans voix de côté, c'est la transcription en retard d'une phrase déjà transmise
-      if (!spotter.spot(text, final) || this.aside.length === 0 || !this.gate.calledWhileSpeaking()) return;
-      this.#passAside();
-      // Termine la phrase, sinon la prochaine transcription recommencerait par ce même appel
-      this.ears.endAudio();
+      if (isNew && this.aside.length > 0 && this.gate.calledWhileSpeaking()) {
+        this.calling = { since: Date.now(), ready: false };
+      }
+      if (!this.calling) return;
+
+      const order = orderAfterName(text) ?? '';
+      if (HUSH.test(order)) {
+        // Gemini ne reçoit pas l'ordre : il y répondrait
+        this.gate.hush();
+        const member = this.guild.members.cache.get(this.speakers.main());
+        this.report?.event(`🤫 se tait, demandé par ${member ? spokenName(member) : 'inconnu'}`);
+        this.calling = null;
+        this.aside = [];
+        this.ears.endAudio();
+      } else if (final || (order.match(/\p{L}+/gu)?.length ?? 0) >= CALL_WORDS) {
+        this.calling.ready = true;
+      }
     };
     this.ears.on('interim', (text) => listen(text, false));
     this.ears.on('heard', (text) => listen(text, true));
-    this.ears.on('closed', () => log.warn('Deuxième oreille perdue'));
+    this.ears.on('reconnected', () => this.report?.event('Deuxième oreille rétablie après une coupure'));
+    this.ears.on('closed', () => {
+      log.warn('Deuxième oreille perdue');
+      this.report?.event('Deuxième oreille perdue');
+    });
     this.ears.connect().then(
       () => log.info('Deuxième oreille prête'),
       (err) => {
@@ -394,23 +431,35 @@ class VoiceChatSession {
         const botSpeaking = this.speaker.isSpeaking;
         const frames = this.noiseFilter.push(this.mixer.nextFrame(), botSpeaking);
         if (frames.length > 0) {
-          this.speakers.add(this.mixer.speakers);
+          this.speakers.add(this.mixer.speakers, now, this.mixer.levels);
           this.lastActivityAt = now;
         }
 
         // Pendant que le bot parle, Gemini n'entend rien : une voix raccourcirait sa réponse
-        const aside = botSpeaking && this.ears.isOpen;
+        if (this.calling) {
+          const { ready, since } = this.calling;
+          if (ready || now - this.lastVoiceAt >= CALL_SILENCE_MS || now - since >= CALL_MAX_MS || !this.ears.isOpen) {
+            this.calling = null;
+            this.gate.grant();
+            this.#passAside();
+            silentMs = 0;
+            this.ears.endAudio();
+          }
+        }
+        const aside = (botSpeaking || this.calling) && this.ears.isOpen;
         if (aside && (frames.length > 0 || this.aside.length > 0)) {
+          if (this.aside.length === 0) this.spotter.reset();
           for (const frame of frames.length > 0 ? frames : [SILENCE]) {
             this.ears.sendAudio(frame);
             this.aside.push(frame);
           }
           this.aside = this.aside.slice(-MAX_ASIDE_FRAMES);
           earsUsedAt = now;
-        } else if (!botSpeaking && this.aside.length > 0) {
+        } else if (!botSpeaking && !this.calling && this.aside.length > 0) {
           // Le bot vient de finir : la phrase en cours lui est peut-être adressée
           if (now - this.lastVoiceAt < ASIDE_RECENT_MS) {
             this.#passAside();
+            this.missedAt = now;
             silentMs = 0;
           }
           this.aside = [];

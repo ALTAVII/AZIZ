@@ -92,7 +92,9 @@ class ConversationReport {
   }
 
   replyDone() {
-    if (this.reply) this.#flushIn(LATE_TEXT_MS);
+    if (!this.reply) return;
+    this.reply += ' '; // une autre réponse peut suivre
+    this.#flushIn(LATE_TEXT_MS);
   }
 
   /** La réponse a été jetée : on le signale sans noter ce qui s'est dit. */
