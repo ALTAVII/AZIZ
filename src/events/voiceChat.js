@@ -60,14 +60,7 @@ async function join(message) {
   const starting = voiceChat.startSession(channel, (reason) => {
     message.channel.send(AUTO_STOP_TEXT[reason]).catch((err) => log.debug(`Message impossible : ${err.message}`));
   });
-  const [notice, start] = await Promise.allSettled([
-    reply(
-      message,
-      `🎙️ J'arrive dans <#${channel.id}> ! Commencez par « Aziz » pour me parler (« Aziz, est-ce que tu peux… »), et \`@${message.client.user.username} pars\` pour me faire partir.\n` +
-        '-# Tant que je suis là, les voix du salon sont envoyées à Google Gemini pour que je puisse répondre.',
-    ),
-    starting,
-  ]);
+  const [notice, start] = await Promise.allSettled([reply(message, '🎙️ Je me connecte au vocal.'), starting]);
 
   if (start.status === 'rejected') {
     log.error('Impossible de lancer la discussion vocale :', start.reason);

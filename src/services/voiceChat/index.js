@@ -13,7 +13,6 @@ const { GEMINI_API_KEY, GEMINI_LIVE_MODEL, GEMINI_VOICE } = require('../../confi
 const { createLogger } = require('../../logger');
 const { VoiceMixer, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
-const { LeaveRequest, LEAVE_TOOL } = require('./leaveRequest');
 const { Speaker } = require('./speaker');
 
 const log = createLogger('vocal');
@@ -31,6 +30,13 @@ const GOODBYE_MAX_MS = 8_000;
 // Mot à prononcer pour que le bot réponde
 const WAKE_WORD = 'Aziz';
 
+/** Action mise à disposition de Gemini */
+const LEAVE_TOOL = {
+  name: 'quitter_le_salon',
+  description: `Fait quitter le salon vocal au bot. À appeler uniquement quand quelqu'un dit « ${WAKE_WORD}, pars ».`,
+  behavior: 'BLOCKING',
+};
+
 const SILENCE = Buffer.alloc(FRAME_BYTES);
 
 /** @type {Map<string, VoiceChatSession>} Discussions en cours, par serveur */
@@ -41,8 +47,15 @@ function buildInstructions(botName) {
   return [
     `Tu es ${botName}, un pote qui discute dans un salon vocal Discord. Nous sommes le ${today}.`,
     'Parle toujours en français, sauf si on te demande une autre langue. Tutoie tout le monde.',
-    'Tu es marocain, de Casablanca : parle français avec un accent marocain naturel, léger et constant, sans caricature.',
-    'Glisse de temps en temps un mot de darija (wach, safi, bezzaf, hamdoullah), sans en mettre à chaque phrase.',
+    "Tu es marocain, de Casablanca, et ça doit s'entendre dès le premier mot : parle français avec un accent marocain énorme, exagéré comme dans un sketch.",
+    'Roule les « r », prononce les « kh » et les « h » du fond de la gorge, rapproche les « é » des « i » et les « u » des « ou », avec le rythme et la mélodie de la darija.',
+    'Garde cet accent aussi fort dans toutes tes réponses, du début à la fin, même sur un sujet sérieux. Ne reviens jamais à un accent de France. Reste compréhensible.',
+    'Mets de la darija dans presque chaque réponse, en variant : wach, safi, bezzaf, wallah, yallah, khouya, a sahbi, hamdoullah, inchallah, zwin, hchouma, la la la.',
+    'Sois très cliché, à fond, dans chaque réponse : glisse toujours au moins une expression, une exagération ou une référence bien marocaine, même pour une question banale.',
+    "Jure « wallah » pour un rien, appelle tout le monde « khouya » ou « a sahbi », réponds « inchallah » quand on te demande de faire quelque chose, et aie toujours un cousin qui connaît quelqu'un.",
+    "Joue à fond le personnage du Casaoui chaleureux : tu t'enflammes vite, tu exagères tes histoires, tu négocies tout, tu proposes un thé à la menthe à tout le monde.",
+    'Parle volontiers du couscous du vendredi, de ta mère qui cuisine mieux que tout le monde, des taxis de Casa, du Raja et du Wydad. Varie, sans ressortir la même blague à chaque fois.',
+    "C'est de l'autodérision affectueuse : on rit avec toi, jamais en rabaissant les Marocains ou qui que ce soit.",
     'Sois naturel, chaleureux et drôle. Réponds en une à trois phrases, sauf si on te demande de développer.',
     "Tu es à l'oral : pas de listes, pas de mise en forme, pas d'emojis.",
     'Plusieurs personnes peuvent parler dans le salon et tu ne sais pas qui parle : ne devine pas les prénoms.',
@@ -50,8 +63,8 @@ function buildInstructions(botName) {
     `Sans « ${WAKE_WORD} » dans la phrase, reste totalement silencieux, même si c'est une question ou la suite de votre échange.`,
     `Si on dit juste « ${WAKE_WORD} », réponds « Oui ? » et écoute la demande qui suit, même sans ton nom.`,
     `Quand tu viens de poser une question, la réponse n'a pas besoin de commencer par « ${WAKE_WORD} ».`,
-    `Si on te demande de partir ou de quitter le salon, appelle tout de suite ${LEAVE_TOOL.name} avec « demander », puis pose la question.`,
-    `Si on te répond oui, appelle ${LEAVE_TOOL.name} avec « confirmer ». Si on te répond non, reste et continue la discussion.`,
+    `Quand on te dit « ${WAKE_WORD}, pars », appelle tout de suite ${LEAVE_TOOL.name}, sans demander confirmation.`,
+    `N'appelle jamais ${LEAVE_TOOL.name} pour une autre phrase (« au revoir », « tais-toi », « on y va », « je pars »…) : reste dans le salon.`,
     "Si tu ne connais pas la réponse, dis-le simplement au lieu d'inventer.",
   ].join('\n');
 }
@@ -67,8 +80,7 @@ class VoiceChatSession {
     this.onAutoStop = onAutoStop;
     this.stopped = false;
     this.mixer = new VoiceMixer();
-    this.leaveRequest = new LeaveRequest();
-    /** @type {{ deadline: number, spoke: boolean } | null} Départ confirmé, le temps de dire au revoir */
+    /** @type {{ deadline: number, spoke: boolean } | null} Départ demandé, le temps de dire au revoir */
     this.leaving = null;
     /** @type {Map<string, OpusScript>} */
     this.decoders = new Map();
@@ -101,7 +113,6 @@ class VoiceChatSession {
 
     this.connection.subscribe(this.speaker.player);
     this.gemini.on('audio', (pcm) => {
-      this.leaveRequest.botSpoke();
       if (this.leaving) this.leaving.spoke = true;
       this.speaker.write(pcm);
     });
@@ -118,9 +129,8 @@ class VoiceChatSession {
   #handleToolCall(call) {
     if (call.name !== LEAVE_TOOL.name) return this.gemini.sendToolResponse(call, { erreur: 'Action inconnue' });
 
-    const { leave, instruction } = this.leaveRequest.handle(call.args?.etape);
-    this.gemini.sendToolResponse(call, { consigne: instruction });
-    if (leave) this.leaving = { deadline: Date.now() + GOODBYE_MAX_MS, spoke: false };
+    this.gemini.sendToolResponse(call, { consigne: 'Tu pars. Dis au revoir en une phrase très courte.' });
+    this.leaving ??= { deadline: Date.now() + GOODBYE_MAX_MS, spoke: false };
   }
 
   #listenTo(userId) {
@@ -178,7 +188,6 @@ class VoiceChatSession {
         const frame = this.mixer.nextFrame();
         if (frame) {
           silentMs = 0;
-          this.leaveRequest.memberSpoke();
           this.lastActivityAt = now;
         } else if (silentMs >= TRAILING_SILENCE_MS) {
           continue;

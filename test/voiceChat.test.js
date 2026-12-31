@@ -4,7 +4,6 @@ const { once } = require('node:events');
 const { WebSocketServer } = require('ws');
 const { VoiceMixer, OutputResampler, FRAME_BYTES } = require('../src/services/voiceChat/audio');
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
-const { LeaveRequest } = require('../src/services/voiceChat/leaveRequest');
 const { parseVoiceRequest } = require('../src/events/voiceChat');
 
 const BOT = '111';
@@ -153,30 +152,4 @@ test('GeminiLive rejette si Gemini refuse la session, et abandonne après plusie
   });
   await unstable.connect();
   await once(unstable, 'closed');
-});
-
-test('LeaveRequest ne laisse partir le bot que si on a répondu après la question', () => {
-  const request = new LeaveRequest();
-
-  // Gemini saute la question : on la lui fait poser
-  assert.equal(request.handle('confirmer', 0).leave, false);
-  // La fin de la phrase « quitte le salon » n'est pas une réponse
-  request.memberSpoke();
-  assert.equal(request.handle('confirmer', 1000).leave, false);
-
-  request.botSpoke();
-  assert.equal(request.handle('confirmer', 2000).leave, false);
-
-  request.botSpoke();
-  request.memberSpoke();
-  assert.equal(request.handle('confirmer', 5000).leave, true);
-  assert.equal(request.handle('confirmer', 6000).leave, false);
-});
-
-test('LeaveRequest oublie une demande trop ancienne', () => {
-  const request = new LeaveRequest();
-  request.handle('demander', 0);
-  request.botSpoke();
-  request.memberSpoke();
-  assert.equal(request.handle('confirmer', 61_000).leave, false);
 });
