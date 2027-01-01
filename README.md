@@ -7,11 +7,18 @@
 **Le Casaoui de ton serveur Discord.**<br>
 Il modère, il accueille, il convertit tes GIF, et il débarque en vocal quand on l'appelle.
 
-Créé par [ALTAVII](https://github.com/ALTAVII) et [IamK7l](https://github.com/IamK7l)
+Créé par
+
+<a href="https://github.com/ALTAVII"><img src="https://img.shields.io/badge/ALTAVII-181717?style=for-the-badge&logo=github&logoColor=white" alt="ALTAVII" height="28"></a>
+<a href="https://github.com/IamK7l"><img src="https://img.shields.io/badge/IamK7l-181717?style=for-the-badge&logo=github&logoColor=white" alt="IamK7l" height="28"></a>
 
 <a href="https://discord.com/oauth2/authorize?client_id=1523726627878604981&scope=bot%20applications.commands&permissions=1099812695126"><img src="https://img.shields.io/badge/Ajouter%20Aziz%20%C3%A0%20mon%20serveur-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Ajouter Aziz à mon serveur" height="40"></a>
 
-[Présentation](#présentation) · [Inviter Aziz](#inviter-aziz) · [Discussion vocale](#discussion-vocale-aziz-viens) · [Commandes](#commandes) · [Licence](#licence)
+<a href="#présentation"><img src="https://img.shields.io/badge/Pr%C3%A9sentation-B3261E?style=for-the-badge" alt="Présentation" height="28"></a>
+<a href="#inviter-aziz"><img src="https://img.shields.io/badge/Inviter%20Aziz-B3261E?style=for-the-badge" alt="Inviter Aziz" height="28"></a>
+<a href="#discussion-vocale-aziz-viens"><img src="https://img.shields.io/badge/Discussion%20vocale-B3261E?style=for-the-badge" alt="Discussion vocale" height="28"></a>
+<a href="#commandes"><img src="https://img.shields.io/badge/Commandes-B3261E?style=for-the-badge" alt="Commandes" height="28"></a>
+<a href="#licence"><img src="https://img.shields.io/badge/Licence-B3261E?style=for-the-badge" alt="Licence" height="28"></a>
 
 </div>
 
@@ -28,11 +35,15 @@ Sur le serveur, il s'occupe de :
 - 🖼️ **Convertir des médias** : image ou vidéo en GIF, image en SVG.
 - ⏰ **Rendre service** : rappels, embeds, infos sur un membre.
 
-Il est écrit en JavaScript avec [discord.js](https://discord.js.org) v14 ; sa voix passe par Google Gemini.
+Il est écrit en JavaScript avec discord.js v14 ; sa voix passe par Google Gemini.
+
+<a href="https://discord.js.org"><img src="https://img.shields.io/badge/discord.js-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="discord.js" height="28"></a>
 
 ## Inviter Aziz
 
-1. Clique sur **[Ajouter Aziz à mon serveur](https://discord.com/oauth2/authorize?client_id=1523726627878604981&scope=bot%20applications.commands&permissions=1099812695126)**.
+<a href="https://discord.com/oauth2/authorize?client_id=1523726627878604981&scope=bot%20applications.commands&permissions=1099812695126"><img src="https://img.shields.io/badge/Ajouter%20Aziz%20%C3%A0%20mon%20serveur-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Ajouter Aziz à mon serveur" height="40"></a>
+
+1. Clique sur le bouton ci-dessus.
 2. Choisis ton serveur (il te faut la permission **Gérer le serveur**) et valide les permissions.
 3. Pour les rôles-réactions et la modération, place le rôle d'Aziz **au-dessus** des rôles qu'il doit gérer.
 4. Tape `/help` pour voir ce qu'il sait faire, ou `@Aziz viens` depuis un salon vocal.
@@ -116,6 +127,10 @@ La commande `/aéroport` (réservée aux membres ayant la permission **Gérer le
 
 ## Licence
 
-© 2026-2027 [ALTAVII](https://github.com/ALTAVII) et [IamK7l](https://github.com/IamK7l). **Tous droits réservés.**
+© 2026-2027 ALTAVII et IamK7l. **Tous droits réservés.**
 
-Tu peux consulter ce dépôt et inviter Aziz sur ton serveur. Copier, modifier, héberger ou redistribuer le code, l'image ou le personnage est interdit sans notre accord écrit. Les détails sont dans la [licence](LICENSE).
+Tu peux consulter ce dépôt et inviter Aziz sur ton serveur. Copier, modifier, héberger ou redistribuer le code, l'image ou le personnage est interdit sans notre accord écrit. Les détails sont dans la licence.
+
+<a href="LICENSE"><img src="https://img.shields.io/badge/Lire%20la%20licence-B3261E?style=for-the-badge" alt="Lire la licence" height="28"></a>
+<a href="https://github.com/ALTAVII"><img src="https://img.shields.io/badge/ALTAVII-181717?style=for-the-badge&logo=github&logoColor=white" alt="ALTAVII" height="28"></a>
+<a href="https://github.com/IamK7l"><img src="https://img.shields.io/badge/IamK7l-181717?style=for-the-badge&logo=github&logoColor=white" alt="IamK7l" height="28"></a>
