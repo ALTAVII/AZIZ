@@ -2,6 +2,12 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.12.0 - 2027-01-01
+- Musique en vocal : `/musique jouer` avec un titre, ou un lien Spotify ou SoundCloud (morceau, album, playlist). Pour la suite : `pause`, `reprendre`, `passer`, `file` et `stop`.
+- Le son vient de SoundCloud : si la version officielle est protégée, Aziz joue la plus proche, parfois un remix ou une reprise.
+- En musique, Aziz est en casque serveur et n'entend personne. Pour lui parler, `/musique stop` puis `@Aziz viens`.
+- L'ancienne `/musique` (rendre muet 1 minute) s'appelle maintenant `/mute`, et `/son` devient `/sourd`.
+
 ## 1.11.0 - 2026-12-31
 - Discussion vocale : écris `@Aziz viens` depuis un salon vocal, il te rejoint et tu peux lui parler et lui poser des questions. `@Aziz pars` pour le faire partir.
 - Tant qu'il est là, les voix du salon sont envoyées à Google Gemini pour qu'il puisse répondre.
