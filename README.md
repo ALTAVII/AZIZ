@@ -7,6 +7,8 @@
 **Le Casaoui de ton serveur Discord.**<br>
 Il modère, il accueille, il convertit tes GIF, et il débarque en vocal quand on l'appelle.
 
+Créé par [ALTAVII](https://github.com/ALTAVII) et [IamK7l](https://github.com/IamK7l)
+
 [Présentation](#présentation) · [Discussion vocale](#discussion-vocale-aziz-viens) · [Commandes](#commandes) · [Installation](#démarrage)
 
 </div>
