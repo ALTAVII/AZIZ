@@ -8,8 +8,9 @@ const statusEvents = require('../src/events/status');
 afterEach(() => playing.clear());
 
 test('affiche le nombre de serveurs, accordé au singulier et au pluriel', () => {
-  assert.deepEqual(buildActivity(1), { name: '1 serveur', type: ActivityType.Watching });
-  assert.deepEqual(buildActivity(12), { name: '12 serveurs', type: ActivityType.Watching });
+  assert.equal(buildActivity(1).state, 'Anime 1 serveur');
+  assert.equal(buildActivity(12).state, 'Anime 12 serveurs');
+  assert.equal(buildActivity(12).type, ActivityType.Custom);
 });
 
 test('une partie en cours (/jouer) passe avant le nombre de serveurs', () => {
@@ -20,7 +21,7 @@ test('une partie en cours (/jouer) passe avant le nombre de serveurs', () => {
 test('le statut suit les serveurs rejoints et quittés', () => {
   const sent = [];
   const client = {
-    user: { setActivity: (activity) => sent.push(activity.name) },
+    user: { setActivity: (activity) => sent.push(activity.state) },
     guilds: { cache: new Map([['a', {}]]) },
   };
   const emit = (name, arg) => statusEvents.find((event) => event.name === name).execute(arg);
@@ -31,5 +32,5 @@ test('le statut suit les serveurs rejoints et quittés', () => {
   client.guilds.cache.delete('b');
   emit(Events.GuildDelete, { client });
 
-  assert.deepEqual(sent, ['1 serveur', '2 serveurs', '1 serveur']);
+  assert.deepEqual(sent, ['Anime 1 serveur', 'Anime 2 serveurs', 'Anime 1 serveur']);
 });

@@ -1,13 +1,13 @@
 // ============================================================
 // status.js — Statut affiché sous le nom du bot
-// « Regarde N serveurs » par défaut, ou le jeu en cours (/jouer).
+// « Anime N serveurs » par défaut, ou le jeu en cours (/jouer).
 // ============================================================
 
 const { ActivityType } = require('discord.js');
 const playing = require('./playing');
 
 /**
- * Discord écrit lui-même « Regarde » (ActivityType.Watching), dans la langue de chacun.
+ * Statut personnalisé : Discord affiche `state` tel quel, sans ajouter de verbe (« Regarde », « Joue à »…).
  * @param {number} guildCount
  */
 function buildActivity(guildCount) {
@@ -15,7 +15,11 @@ function buildActivity(guildCount) {
   if (session) {
     return { name: session.gameName, type: ActivityType.Playing, state: `Joué par ${session.username}` };
   }
-  return { name: `${guildCount} serveur${guildCount > 1 ? 's' : ''}`, type: ActivityType.Watching };
+  return {
+    name: 'Custom Status',
+    type: ActivityType.Custom,
+    state: `Anime ${guildCount} serveur${guildCount > 1 ? 's' : ''}`,
+  };
 }
 
 /** @param {import('discord.js').Client} client */
