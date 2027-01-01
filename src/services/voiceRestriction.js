@@ -1,5 +1,5 @@
 // ============================================================
-// voiceRestriction.js — Restriction vocale temporaire (/musique, /son)
+// voiceRestriction.js — Restriction vocale temporaire (/mute, /sourd)
 // Applique un mute ou un deafen serveur, puis le lève automatiquement.
 // ============================================================
 

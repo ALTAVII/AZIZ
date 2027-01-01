@@ -1,11 +1,11 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { applyTemporaryVoiceRestriction } = require('../../services/voiceRestriction');
 
-// /musique @user — Rend muet un utilisateur 1 min
+// /mute @user — Rend muet un utilisateur 1 min
 module.exports = {
   access: 'admin',
   data: new SlashCommandBuilder()
-    .setName('musique')
+    .setName('mute')
     .setDescription('Rend muet un utilisateur pendant 1 minute')
     .addUserOption((option) =>
       option.setName('utilisateur').setDescription("L'utilisateur à rendre muet").setRequired(true),
@@ -13,7 +13,7 @@ module.exports = {
 
   execute: (interaction) =>
     applyTemporaryVoiceRestriction(interaction, {
-      name: 'musique',
+      name: 'mute',
       property: 'mute',
       failText: 'rendre muet',
       successText: (tag) => `🔇 **${tag}** est rendu muet sur le serveur pendant 1 minute.`,

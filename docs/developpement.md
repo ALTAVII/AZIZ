@@ -45,7 +45,7 @@ Dans le [portail développeur Discord](https://discord.com/developers/applicatio
   - Envoyer des messages (`SendMessages`)
   - Intégrer des liens (`EmbedLinks`)
   - Joindre des fichiers (`AttachFiles`)
-- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/musique`, `/son`) ; Se connecter et Parler (discussion vocale).
+- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/mute`, `/sourd`) ; Se connecter et Parler (discussion vocale).
 
 ## Structure
 

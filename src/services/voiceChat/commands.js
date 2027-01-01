@@ -48,12 +48,12 @@ const VOICE_COMMANDS = {
   avatar: { help: "afficher la photo de profil d'un membre dans le salon écrit (utilisateur)", target: 'server' },
   jouer: { help: 'indiquer que la personne qui parle joue à un jeu (jeu)' },
   stop: { help: 'indiquer que la personne qui parle a fini de jouer. Ne sert pas à te faire taire' },
-  musique: {
+  mute: {
     help: "rendre quelqu'un muet pendant 1 minute (utilisateur)",
     target: 'voice',
-    words: /mut|muet|micro|tais|taire|musique|parl|coupe/,
+    words: /mut|muet|micro|tais|taire|parl|coupe/,
   },
-  son: {
+  sourd: {
     help: "rendre quelqu'un sourd pendant 1 minute (utilisateur)",
     target: 'voice',
     words: /sourd|\bson\b|casque|enten|deaf/,

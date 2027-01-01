@@ -7,8 +7,8 @@ const { buildPayloads } = require('../src/services/deployCommands');
 const commands = loadCommands();
 
 const ADMIN_COMMANDS = [
-  'musique',
-  'son',
+  'mute',
+  'sourd',
   'rolereact-setup',
   'rolereact-add',
   'rolereact-remove',

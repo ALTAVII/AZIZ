@@ -56,7 +56,7 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 
 - **Vie privée** : tant que le bot est là, les voix du salon sont envoyées à Google Gemini. Avec l'offre gratuite, Google peut s'en servir pour améliorer ses produits. L'audio n'est jamais enregistré.
 - **Arrivées** : Aziz salue en quelques mots les personnes qui rejoignent le salon, dès qu'il y a un silence.
-- **Commandes à la voix** : « Aziz, rappelle-moi dans 10 minutes de… », « Aziz, rends Thomas muet ». Les droits sont ceux des commandes slash, vérifiés sur la personne dont la voix contient l'ordre. Disponibles : `/rappel`, `/info`, `/avatar`, `/jouer`, `/stop`, `/musique`, `/son`, `/timeout`, `/untimeout`, `/warn`, `/kick` (après confirmation), et déconnecter quelqu'un du vocal (permission Déplacer des membres).
+- **Commandes à la voix** : « Aziz, rappelle-moi dans 10 minutes de… », « Aziz, rends Thomas muet ». Les droits sont ceux des commandes slash, vérifiés sur la personne dont la voix contient l'ordre. Disponibles : `/rappel`, `/info`, `/avatar`, `/jouer`, `/stop`, `/mute`, `/sourd`, `/timeout`, `/untimeout`, `/warn`, `/kick` (après confirmation), et déconnecter quelqu'un du vocal (permission Déplacer des membres).
 - **Recherche Google** : Aziz cherche sur Internet quand on lui pose une question sur l'actualité ou sur quelque chose qu'il ne connaît pas.
 - **Rapports** : rien n'est noté par défaut. Avec `@Aziz viens --rapport`, les phrases où on appelle Aziz et ses réponses sont notées par écrit, un fichier par discussion. Les fichiers sont effacés après 7 jours (le bot l'annonce en arrivant). Un admin reçoit les 10 derniers en privé en écrivant `@Aziz rapport`.
 
@@ -113,8 +113,8 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 | ---------- | ------------- | ----- | --------------------------------------------------------------------- |
 | `/jouer`   | —             | 👤    | Affiche dans le statut du bot qu'on joue (Valorant ou LoL), DM inclus |
 | `/stop`    | —             | 👤    | Réinitialise le statut du bot, DM inclus                              |
-| `/musique` | `utilisateur` | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
-| `/son`     | `utilisateur` | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
+| `/mute`    | `utilisateur` | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
+| `/sourd`   | `utilisateur` | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
 
 ## Système `/aéroport` (Arrivée / Départ)
 
