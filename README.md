@@ -77,16 +77,16 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 
 ### Utilitaires
 
-| Commande            | Options                                              | Accès            | Rôle                                             |
-| ------------------- | ---------------------------------------------------- | ---------------- | ------------------------------------------------ |
-| `/help`             | —                                                    | 👤               | Liste les commandes par catégorie                |
-| `/info`             | `utilisateur`                                        | 👤               | Affiche les informations d'un utilisateur        |
-| `/rappel`           | `temps` (minutes), `raison`                          | 👤               | Rappel dans le salon (perdu si le bot redémarre) |
-| `/ipl`              | —                                                    | 👤               | Explique ce qu'est un IPL dans GTA V / RAGE MP   |
-| `/envoyer`          | `salon`, `message`                                   | 🔒               | Envoie un message dans un salon                  |
-| `/embed`            | `titre`, `description`, `couleur`, `salon` (option.) | 🔒               | Crée et envoie un embed                          |
-| `/aéroport`         | —                                                    | Gérer le serveur | Configure les messages d'arrivée et de départ    |
-| `/personnalisation` | —                                                    | 🔒               | Change le nom, l'avatar ou la bannière du bot    |
+| Commande            | Options                                              | Accès             | Rôle                                                                       |
+| ------------------- | ---------------------------------------------------- | ----------------- | -------------------------------------------------------------------------- |
+| `/help`             | —                                                    | 👤                | Liste les commandes par catégorie                                          |
+| `/info`             | `utilisateur`                                        | 👤                | Affiche les informations d'un utilisateur                                  |
+| `/rappel`           | `temps` (minutes), `raison`                          | 👤                | Rappel dans le salon (perdu si le bot redémarre)                           |
+| `/ipl`              | —                                                    | 👤                | Explique ce qu'est un IPL dans GTA V / RAGE MP                             |
+| `/envoyer`          | `salon`, `message`                                   | 🔒                | Envoie un message dans un salon                                            |
+| `/embed`            | `titre`, `description`, `couleur`, `salon` (option.) | 🔒                | Crée et envoie un embed                                                    |
+| `/aéroport`         | —                                                    | Gérer le serveur  | Configure les messages d'arrivée et de départ                              |
+| `/personnalisation` | —                                                    | Serveur principal | Réservée à l'équipe d'Aziz : change le nom, l'avatar ou la bannière du bot |
 
 ### Médias
 

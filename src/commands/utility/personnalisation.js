@@ -1,10 +1,13 @@
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { canUse, denyMessage } = require('../../utils/permissions');
 const { downloadBuffer } = require('../../utils/http');
 const { createLogger } = require('../../logger');
 
 const log = createLogger('personnalisation');
 
 const WAIT_MS = 30_000;
+// Le nom, l'avatar et la bannière sont les mêmes sur tous les serveurs
+const ACCESS = 'home-admin';
 
 /**
  * Gère le clic sur l'un des 3 boutons de /personnalisation : attend 30 secondes une
@@ -14,6 +17,11 @@ const WAIT_MS = 30_000;
  * @param {'nom' | 'avatar' | 'banniere'} type
  */
 async function handlePersonnalisationChoice(interaction, type) {
+  // Un ancien panneau peut rester ouvert : les droits sont revérifiés au clic
+  if (!canUse(interaction, ACCESS)) {
+    return interaction.reply({ content: denyMessage(ACCESS), flags: MessageFlags.Ephemeral });
+  }
+
   const promptText =
     type === 'nom'
       ? '✏️ Envoie le **nouveau nom** du bot dans ce salon (tu as 30 secondes).'
@@ -85,7 +93,7 @@ async function handlePersonnalisationChoice(interaction, type) {
 
 // /personnalisation — Change le nom, l'avatar ou la bannière du bot
 module.exports = {
-  access: 'admin',
+  access: ACCESS,
   data: new SlashCommandBuilder()
     .setName('personnalisation')
     .setDescription("Changer le nom, l'avatar ou la bannière du bot"),

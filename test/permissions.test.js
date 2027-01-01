@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
 const { canUse } = require('../src/utils/permissions');
 const { ADMIN_ROLE_ID, GUILD_ID } = require('../src/config');
+const personnalisation = require('../src/commands/utility/personnalisation');
 
 /** Fabrique une interaction minimale avec un membre ayant ces rôles / permissions. */
 function interactionWith({ roles = [], permissions = [], guildId = GUILD_ID } = {}, hasMember = true) {
@@ -35,6 +36,26 @@ test('admin : le rôle dédié ne compte pas sur un autre serveur (permission Ad
     canUse(interactionWith({ permissions: [PermissionFlagsBits.Administrator], guildId: 'autre' }), 'admin'),
     true,
   );
+});
+
+test('home-admin : réservé aux admins du serveur principal', () => {
+  const admin = [PermissionFlagsBits.Administrator];
+  assert.equal(canUse(interactionWith({ permissions: admin }), 'home-admin'), true);
+  assert.equal(canUse(interactionWith({ roles: [ADMIN_ROLE_ID] }), 'home-admin'), true);
+  assert.equal(canUse(interactionWith(), 'home-admin'), false);
+  assert.equal(canUse(interactionWith({ permissions: admin, guildId: 'autre' }), 'home-admin'), false);
+  assert.equal(canUse(interactionWith({}, false), 'home-admin'), false);
+});
+
+test('/personnalisation : un clic depuis un autre serveur est refusé', async () => {
+  const replies = [];
+  const interaction = {
+    ...interactionWith({ permissions: [PermissionFlagsBits.Administrator], guildId: 'autre' }),
+    reply: async (payload) => replies.push(payload),
+    update: async () => assert.fail('le panneau ne doit pas continuer'),
+  };
+  await personnalisation.buttons.perso(interaction, 'nom');
+  assert.match(replies[0].content, /serveur principal/);
 });
 
 test('admin : refusé en DM (pas de membre)', () => {

@@ -27,6 +27,8 @@ Les commandes slash sont enregistrées automatiquement à chaque démarrage
 
 Les commandes 🔒 sont ouvertes à la permission Administrateur, ou au rôle `ADMIN_ROLE_ID` sur le serveur principal (`GUILD_ID`).
 
+`/personnalisation` (`access: 'home-admin'`) n'est utilisable que sur le serveur principal, car elle change le bot sur tous les serveurs. Sans `GUILD_ID`, elle est refusée partout.
+
 ## Police des bannières
 
 Facultative : `assets/banner-font.ttf` (ou `.otf`), sinon le premier `.ttf`/`.otf` dans `assets/`, sinon police système.

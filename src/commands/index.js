@@ -4,7 +4,7 @@
 // Chaque fichier de src/commands/<catégorie>/<nom>.js exporte :
 //   data     SlashCommandBuilder (obligatoire)
 //   execute  fonction (interaction) (obligatoire)
-//   access   'admin' | { mod: PermissionFlagsBits.X } (optionnel, voir utils/permissions.js)
+//   access   'admin' | 'home-admin' | { mod: PermissionFlagsBits.X } (optionnel, voir utils/permissions.js)
 //   global   true pour une commande globale, accessible aussi en DM (optionnel)
 //   buttons  { <action>: (interaction, type) => … } gestionnaires de boutons (optionnel)
 //

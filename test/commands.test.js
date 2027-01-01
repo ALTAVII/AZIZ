@@ -14,7 +14,6 @@ const ADMIN_COMMANDS = [
   'rolereact-remove',
   'clear',
   'warn',
-  'personnalisation',
   'embed',
   'envoyer',
 ];
@@ -35,6 +34,7 @@ test('chaque commande respecte les limites de Discord (nom ≤ 32, description �
 test("droits d'accès : mêmes commandes admin / modération qu'avant le découpage", () => {
   const admin = [...commands.values()].filter((c) => c.access === 'admin').map((c) => c.data.name);
   assert.deepEqual(admin.sort(), [...ADMIN_COMMANDS].sort());
+  assert.equal(commands.get('personnalisation').access, 'home-admin');
 
   const mod = Object.fromEntries(
     [...commands.values()].filter((c) => c.access?.mod).map((c) => [c.data.name, c.access.mod]),
