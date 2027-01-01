@@ -15,9 +15,9 @@ Créé par
 <a href="https://discord.com/oauth2/authorize?client_id=1523726627878604981&scope=bot%20applications.commands&permissions=1099812695126"><img src="https://img.shields.io/badge/Ajouter%20Aziz%20%C3%A0%20mon%20serveur-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Ajouter Aziz à mon serveur" height="40"></a>
 
 <a href="#présentation"><img src="https://img.shields.io/badge/Pr%C3%A9sentation-B3261E?style=for-the-badge" alt="Présentation" height="28"></a>
-<a href="#inviter-aziz"><img src="https://img.shields.io/badge/Inviter%20Aziz-B3261E?style=for-the-badge" alt="Inviter Aziz" height="28"></a>
+<a href="#inviter-aziz"><img src="https://img.shields.io/badge/Inviter%20Aziz-327135?style=for-the-badge" alt="Inviter Aziz" height="28"></a>
 <a href="#discussion-vocale-aziz-viens"><img src="https://img.shields.io/badge/Discussion%20vocale-B3261E?style=for-the-badge" alt="Discussion vocale" height="28"></a>
-<a href="#commandes"><img src="https://img.shields.io/badge/Commandes-B3261E?style=for-the-badge" alt="Commandes" height="28"></a>
+<a href="#commandes"><img src="https://img.shields.io/badge/Commandes-327135?style=for-the-badge" alt="Commandes" height="28"></a>
 <a href="#licence"><img src="https://img.shields.io/badge/Licence-B3261E?style=for-the-badge" alt="Licence" height="28"></a>
 
 </div>
