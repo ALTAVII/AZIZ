@@ -58,7 +58,7 @@ function buildAnnouncementEmbed(entry) {
 
 /**
  * Compare la dernière version du CHANGELOG à la dernière version annoncée
- * (logConfig.json). Si une nouvelle version est détectée, publie l'annonce dans #logs.
+ * (voir logConfig.js). Si une nouvelle version est détectée, publie l'annonce dans #logs.
  * @param {import('discord.js').Client} client
  */
 async function checkAndAnnounceNouveaute(client) {

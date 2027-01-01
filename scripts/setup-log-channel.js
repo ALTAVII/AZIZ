@@ -1,6 +1,6 @@
 // ============================================================
 // setup-log-channel.js — Crée la catégorie "▬▬▬🤖 BOT ▬▬▬" et
-// le salon #logs, puis sauvegarde son ID dans logConfig.json
+// le salon #logs, puis sauvegarde son ID dans la base
 // Usage : node scripts/setup-log-channel.js
 // ============================================================
 
@@ -52,7 +52,7 @@ client.once('clientReady', async () => {
     updateLogConfig((config) => {
       config.logChannelId = channel.id;
     });
-    console.log(`✅ logConfig.json mis à jour avec le salon ${channel.id}`);
+    console.log(`✅ Base mise à jour avec le salon ${channel.id}`);
   } catch (err) {
     console.error('❌ Erreur :', err.message);
   } finally {

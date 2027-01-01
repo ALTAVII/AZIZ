@@ -1,6 +1,6 @@
 // ============================================================
 // remake-role-panel.js — Renvoie un nouveau message de panneau de
-// rôles-réactions dans le salon configuré (roleReactions.json).
+// rôles-réactions dans le salon configuré (configuration dans la base).
 // Usage : node scripts/remake-role-panel.js
 // ============================================================
 
@@ -14,7 +14,7 @@ client.once('clientReady', async () => {
   try {
     const config = loadRoleReactions();
     if (!config.channelId) {
-      console.error('❌ Aucun channelId trouvé dans roleReactions.json.');
+      console.error('❌ Aucun channelId trouvé dans la base.');
       process.exit(1);
     }
 

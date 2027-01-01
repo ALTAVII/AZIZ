@@ -1,18 +1,15 @@
 // ============================================================
-// airportConfig.js — Configuration des messages d'arrivée et de départ (airportConfig.json)
-// Structure : {
-//   guilds: {
-//     <guildId>: {
-//       arrivee: { channelId, couleur, titre, description, piedDePage, actif, configuredBy, pendingChannelName },
-//       depart:  { channelId, couleur, titre, description, piedDePage, actif, configuredBy, pendingChannelName }
-//     }
-//   }
+// airportConfig.js — Configuration des messages d'arrivée et de départ
+// Dans la base, une ligne par serveur : {
+//   arrivee: { channelId, couleur, titre, description, piedDePage, actif, configuredBy, pendingChannelName },
+//   depart:  { channelId, couleur, titre, description, piedDePage, actif, configuredBy, pendingChannelName }
 // }
 // ============================================================
 
 const { EmbedBuilder } = require('discord.js');
-const { AIRPORT_CONFIG_FILE } = require('../config');
-const { createJsonStore } = require('../utils/jsonStore');
+const { getDatabase } = require('./database');
+
+const KIND = 'airport';
 
 const AIRPORT_TYPES = ['arrivee', 'depart'];
 
@@ -59,13 +56,6 @@ const DEFAULT_BLOCKS = {
   },
 };
 
-const store = createJsonStore(AIRPORT_CONFIG_FILE, () => ({ guilds: {} }));
-let customStore = null;
-
-function getStore() {
-  return customStore || store;
-}
-
 /** Retourne une copie fraîche des valeurs par défaut d'un bloc ('arrivee' | 'depart'). */
 function defaultBlock(type) {
   return { ...DEFAULT_BLOCKS[type] };
@@ -104,7 +94,7 @@ function hexToInt(hex) {
   return Number.parseInt(normalized.slice(1), 16);
 }
 
-/** Fusionne un bloc lu depuis le disque avec toutes les valeurs par défaut. */
+/** Fusionne un bloc lu dans la base avec toutes les valeurs par défaut. */
 function normalizeBlock(type, rawBlock) {
   const base = defaultBlock(type);
   if (!rawBlock || typeof rawBlock !== 'object') return base;
@@ -123,8 +113,7 @@ function normalizeBlock(type, rawBlock) {
 
 /** Charge la configuration d'un serveur avec valeurs par défaut pour chaque champ. */
 function loadAirportConfig(guildId) {
-  const all = getStore().load();
-  const loaded = all.guilds?.[guildId];
+  const loaded = getDatabase().getGuild(KIND, guildId);
   return {
     arrivee: normalizeBlock('arrivee', loaded?.arrivee),
     depart: normalizeBlock('depart', loaded?.depart),
@@ -137,18 +126,17 @@ function saveAirportConfig(config, guildId) {
     arrivee: normalizeBlock('arrivee', config?.arrivee),
     depart: normalizeBlock('depart', config?.depart),
   };
-  getStore().update((data) => {
-    if (!data.guilds || typeof data.guilds !== 'object') data.guilds = {};
-    data.guilds[guildId] = normalized;
-  });
+  getDatabase().setGuild(KIND, guildId, normalized);
   return normalized;
 }
 
 /** Modifie puis sauvegarde la configuration d'un serveur. */
 function updateAirportConfig(mutate, guildId) {
-  const config = loadAirportConfig(guildId);
-  mutate(config);
-  return saveAirportConfig(config, guildId);
+  return getDatabase().transaction(() => {
+    const config = loadAirportConfig(guildId);
+    mutate(config);
+    return saveAirportConfig(config, guildId);
+  });
 }
 
 /**
@@ -353,7 +341,4 @@ module.exports = {
   migrateAirportChannel,
   markPendingOnChannelDelete,
   resolvePendingOnChannelCreate,
-  _setStore: (s) => {
-    customStore = s;
-  },
 };

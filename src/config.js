@@ -39,10 +39,15 @@ module.exports = {
   // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',
 
-  // Fichiers de données (à la racine du projet)
-  ROLE_REACTIONS_FILE: path.join(ROOT, 'roleReactions.json'),
-  LOG_CONFIG_FILE: path.join(ROOT, 'logConfig.json'),
-  AIRPORT_CONFIG_FILE: path.join(ROOT, 'airportConfig.json'),
+  // Base SQLite des configurations de serveurs
+  DATABASE_FILE: process.env.DATABASE_FILE || path.join(ROOT, 'data', 'aziz.db'),
+  // Anciens fichiers de configuration, importés une fois dans la base (voir services/database.js)
+  LEGACY_JSON_FILES: {
+    roleReactions: path.join(ROOT, 'roleReactions.json'),
+    airport: path.join(ROOT, 'airportConfig.json'),
+    log: path.join(ROOT, 'logConfig.json'),
+  },
+
   CHANGELOG_FILE: path.join(ROOT, 'CHANGELOG.md'),
   ASSETS_DIR: path.join(ROOT, 'assets'),
 };

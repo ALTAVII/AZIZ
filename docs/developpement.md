@@ -4,7 +4,7 @@ Notes techniques pour les personnes qui maintiennent Aziz. Pour utiliser le bot,
 
 ## Démarrage
 
-Node.js 22.12 ou plus récent.
+Node.js 22.13 ou plus récent.
 
 ```bash
 npm install
@@ -60,7 +60,7 @@ src/
   events/                événements Discord (ready, interactions, réactions, arrivées / départs)
   services/              logique partagée (rôles-réactions, changelog, déploiement…)
   keepAlive.js           mini serveur HTTP de keep-alive
-  utils/                 JSON atomique, permissions, fetch avec timeout
+  utils/                 permissions, fetch avec timeout
 assets/                  photo d'Aziz, police des bannières (optionnelle)
 scripts/                 scripts de maintenance à lancer à la main (voir ci-dessous)
 test/                    tests (npm test)
@@ -85,10 +85,13 @@ module.exports = {
 };
 ```
 
-## Fichiers de données
+## Base de données
 
-`roleReactions.json`, `logConfig.json` et `airportConfig.json` sont écrits de façon atomique. Si l'un d'eux est
-corrompu, il est conservé sous le nom `*.corrupt-<date>` et le bot repart avec les valeurs par défaut.
+Les configurations des serveurs (`/aéroport`, rôles-réactions, salon de logs) sont dans une base SQLite, `data/aziz.db`. Elle est créée au premier démarrage et n'est jamais envoyée sur Git. `DATABASE_FILE` dans `.env` change son emplacement.
+
+- **Sauvegarde** : arrêter le bot, puis copier `data/aziz.db`.
+- **Anciens fichiers** : `airportConfig.json`, `roleReactions.json` et `logConfig.json`, placés à la racine, sont importés une seule fois au démarrage. Ils ne sont pas modifiés, et un serveur déjà présent dans la base garde sa configuration.
+- **Base illisible** : le bot refuse de démarrer, pour ne pas repartir avec une configuration vide.
 
 ## Scripts de maintenance
 

@@ -9,6 +9,7 @@
 
 const playing = require('./services/playing');
 const voiceChat = require('./services/voiceChat');
+const { closeDatabase } = require('./services/database');
 const { stopServer } = require('./keepAlive');
 const { createLogger } = require('./logger');
 
@@ -40,6 +41,12 @@ function installProcessHandlers(resources) {
     const results = await Promise.allSettled([stopServer(resources.server), resources.client.destroy()]);
     for (const result of results) {
       if (result.status === 'rejected') log.error('Erreur pendant la fermeture :', result.reason);
+    }
+
+    try {
+      closeDatabase();
+    } catch (err) {
+      log.error('Erreur pendant la fermeture de la base :', err);
     }
 
     log.info('Arrêt terminé');

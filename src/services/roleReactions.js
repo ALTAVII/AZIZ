@@ -1,67 +1,29 @@
 // ============================================================
 // roleReactions.js — Configuration et affichage du panneau et des messages de rôles-réactions
-// Fichier : {
-//   guilds: {
-//     <guildId>: {
+// Dans la base, une ligne par serveur : {
+//   channelId,
+//   messageId,
+//   roles: { emoji: { roleId, label } },
+//   messages: {
+//     <messageId>: {
 //       channelId,
-//       messageId,
-//       roles: { emoji: { roleId, label } },
-//       messages: {
-//         <messageId>: {
-//           channelId,
-//           roles: { emoji: { roleId, label } }
-//         }
-//       }
+//       roles: { emoji: { roleId, label } }
 //     }
 //   }
 // }
-// Un ancien fichier à plat (un seul panneau) est migré vers GUILD_ID ; sans GUILD_ID il est conservé tel quel.
 // ============================================================
 
 const { EmbedBuilder } = require('discord.js');
-const { ROLE_REACTIONS_FILE, GUILD_ID } = require('../config');
-const { createJsonStore } = require('../utils/jsonStore');
-const { createLogger } = require('../logger');
+const { GUILD_ID } = require('../config');
+const { getDatabase } = require('./database');
 
-const log = createLogger('rolereact');
-
-const store = createJsonStore(ROLE_REACTIONS_FILE, () => ({ guilds: {} }));
-let customStore = null;
-
-function getStore() {
-  return customStore || store;
-}
+const KIND = 'rolereact';
 
 const emptyConfig = () => ({ channelId: null, messageId: null, roles: {}, messages: {} });
 
-let warnedLegacy = false;
-
-/**
- * Charge le fichier en migrant l'ancien format à plat vers GUILD_ID.
- * `legacy` contient les champs de l'ancien format restés non migrés (GUILD_ID absent) :
- * ils sont réécrits à chaque sauvegarde pour ne jamais perdre l'ancien panneau.
- */
-function loadAll() {
-  const { guilds = {}, channelId, messageId, roles } = getStore().load();
-  if (!roles) return { guilds, legacy: null };
-
-  if (GUILD_ID) {
-    return {
-      guilds: guilds[GUILD_ID] ? guilds : { ...guilds, [GUILD_ID]: { channelId, messageId, roles, messages: {} } },
-      legacy: null,
-    };
-  }
-
-  if (!warnedLegacy) {
-    warnedLegacy = true;
-    log.warn('Ancien panneau de rôles-réactions détecté mais GUILD_ID est absent : il est conservé sans être migré.');
-  }
-  return { guilds, legacy: { channelId, messageId, roles } };
-}
-
 /** Configuration du panneau et des messages d'un serveur (par défaut : le serveur principal). */
 function loadRoleReactions(guildId = GUILD_ID) {
-  const loaded = loadAll().guilds[guildId];
+  const loaded = guildId ? getDatabase().getGuild(KIND, guildId) : null;
   return {
     ...emptyConfig(),
     ...loaded,
@@ -71,17 +33,18 @@ function loadRoleReactions(guildId = GUILD_ID) {
 }
 
 function saveRoleReactions(config, guildId = GUILD_ID) {
-  const all = loadAll();
-  all.guilds[guildId] = config;
-  getStore().save({ ...all.legacy, guilds: all.guilds });
+  if (!guildId) throw new Error('GUILD_ID est requis pour enregistrer les rôles-réactions.');
+  getDatabase().setGuild(KIND, guildId, config);
 }
 
 /** Modifie la configuration d'un serveur et la sauvegarde. Retourne la configuration à jour. */
 function updateRoleReactions(mutate, guildId = GUILD_ID) {
-  const config = loadRoleReactions(guildId);
-  mutate(config);
-  saveRoleReactions(config, guildId);
-  return config;
+  return getDatabase().transaction(() => {
+    const config = loadRoleReactions(guildId);
+    mutate(config);
+    saveRoleReactions(config, guildId);
+    return config;
+  });
 }
 
 /**
@@ -304,7 +267,4 @@ module.exports = {
   findRoleReaction,
   addMessageRoleReaction,
   removeMessageRoleReaction,
-  _setStore: (s) => {
-    customStore = s;
-  },
 };

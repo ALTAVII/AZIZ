@@ -1,10 +1,7 @@
-const { test, beforeEach, afterEach, after } = require('node:test');
+const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const { ChannelType } = require('discord.js');
-const { createJsonStore } = require('../src/utils/jsonStore');
+const { Database, _setDatabase, closeDatabase, getDatabase } = require('../src/services/database');
 const {
   DISCORD_LIMITS,
   normalizeHexColor,
@@ -18,28 +15,14 @@ const {
   migrateAirportChannel,
   markPendingOnChannelDelete,
   resolvePendingOnChannelCreate,
-  _setStore,
 } = require('../src/services/airportConfig');
 const { generateAirportBanner, toDrawableText } = require('../src/services/airportBanner');
 const { handleMemberEvent, handleChannelDelete, handleChannelCreate } = require('../src/services/airport');
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'airport-test-'));
-const testFile = path.join(tmpDir, 'airportConfig.json');
 const GUILD_ID = 'guild_airport_1';
 
-beforeEach(() => {
-  if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
-  _setStore(createJsonStore(testFile, () => ({ guilds: {} })));
-});
-
-afterEach(() => {
-  if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
-});
-
-after(() => {
-  _setStore(null);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
+beforeEach(() => _setDatabase(new Database(':memory:')));
+afterEach(closeDatabase);
 
 test('normalizeHexColor et hexToInt valident et normalisent les couleurs hexadécimales', () => {
   assert.equal(normalizeHexColor('#d9714e'), '#D9714E');
@@ -138,10 +121,10 @@ test('loadAirportConfig fournit les valeurs par défaut et isole les serveurs', 
   assert.equal(loaded2.arrivee.channelId, null);
 });
 
-test('migrateAirportChannel met à jour arrivée et/ou départ lors de /clear sans créer de faux fichier', () => {
-  // Aucune config -> ne crée pas le fichier inutilement
+test('migrateAirportChannel met à jour arrivée et/ou départ lors de /clear sans créer de fausse configuration', () => {
+  // Aucune config -> n'enregistre rien inutilement
   assert.deepEqual(migrateAirportChannel(GUILD_ID, 'chan_old', 'chan_new'), []);
-  assert.equal(fs.existsSync(testFile), false);
+  assert.equal(getDatabase().getGuild('airport', GUILD_ID), null);
 
   updateAirportConfig((c) => {
     c.arrivee.channelId = 'chan_shared';

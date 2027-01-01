@@ -1,9 +1,6 @@
-const { test, beforeEach, afterEach, after } = require('node:test');
+const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const { createJsonStore } = require('../src/utils/jsonStore');
+const { Database, _setDatabase, closeDatabase } = require('../src/services/database');
 
 const {
   loadRoleReactions,
@@ -13,26 +10,12 @@ const {
   findRoleReaction,
   addMessageRoleReaction,
   removeMessageRoleReaction,
-  _setStore,
 } = require('../src/services/roleReactions');
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rolereact-test-'));
-const testFile = path.join(tmpDir, 'roleReactions.json');
 const GUILD_ID = 'guild_123';
 
-beforeEach(() => {
-  if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
-  _setStore(createJsonStore(testFile, () => ({ guilds: {} })));
-});
-
-afterEach(() => {
-  if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
-});
-
-after(() => {
-  _setStore(null);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
+beforeEach(() => _setDatabase(new Database(':memory:')));
+afterEach(closeDatabase);
 
 test('parseMessageReference extrait les identifiants depuis une URL Discord ou un ID brut', () => {
   // URL standard

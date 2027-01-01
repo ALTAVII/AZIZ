@@ -13,6 +13,7 @@ const { createClient } = require('./src/client');
 const { loadCommands } = require('./src/commands');
 const { registerEvents } = require('./src/events');
 const { startServer } = require('./src/keepAlive');
+const { getDatabase } = require('./src/services/database');
 const { deployCommands } = require('./src/services/deployCommands');
 const { installProcessHandlers } = require('./src/lifecycle');
 const { createLogger } = require('./src/logger');
@@ -20,6 +21,9 @@ const { createLogger } = require('./src/logger');
 const log = createLogger('bot');
 
 async function main() {
+  // Une base illisible doit arrêter le démarrage, pas faire croire que rien n'est configuré
+  getDatabase();
+
   const client = createClient();
   const resources = { client, server: null };
   const { shutdown } = installProcessHandlers(resources);

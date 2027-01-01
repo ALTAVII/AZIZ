@@ -1,6 +1,6 @@
 // ============================================================
 // add-role-game.js — Ajoute un jeu au panneau de rôles-réactions
-// existant (config roleReactions.json).
+// existant (configuration dans la base).
 // Usage : node scripts/add-role-game.js "Nom du jeu" "emoji"
 // ============================================================
 
@@ -22,7 +22,7 @@ client.once('clientReady', async () => {
   try {
     const existing = loadRoleReactions();
     if (!existing.messageId || !existing.channelId) {
-      console.error('❌ Aucun panneau existant trouvé dans roleReactions.json.');
+      console.error('❌ Aucun panneau existant trouvé dans la base.');
       process.exit(1);
     }
 

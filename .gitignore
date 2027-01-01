@@ -2,9 +2,15 @@
 .env
 .vs/
 
+# Base de données et anciennes configurations des serveurs
+data/
+/airportConfig.json
+/roleReactions.json
+/logConfig.json
+
 # Rapports des échanges vocaux (paroles des membres)
 rapports/
 
-# Sauvegardes automatiques de fichiers JSON illisibles + fichiers temporaires d'écriture
+# Anciennes copies de fichiers JSON illisibles
 *.corrupt-*
 *.tmp
