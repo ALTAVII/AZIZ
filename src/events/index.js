@@ -8,6 +8,7 @@ const interactionCreate = require('./interactionCreate');
 const messageReaction = require('./messageReaction');
 const airport = require('./airport');
 const voiceChat = require('./voiceChat');
+const music = require('./music');
 const status = require('./status');
 const { refreshStatus } = require('../services/status');
 const { createLogger } = require('../logger');
@@ -21,7 +22,7 @@ function registerEvents(client) {
   client.once(ready.name, (...args) => ready.execute(...args));
   client.on(interactionCreate.name, interactionCreate.createHandler(client));
 
-  for (const event of [...messageReaction, ...airport, ...voiceChat, ...status]) {
+  for (const event of [...messageReaction, ...airport, ...voiceChat, ...music, ...status]) {
     client.on(event.name, (...args) => event.execute(...args));
   }
 

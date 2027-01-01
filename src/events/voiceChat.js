@@ -4,6 +4,7 @@
 
 const { ChannelType, Events } = require('discord.js');
 const { VOICE_REPORTS } = require('../config');
+const music = require('../services/music');
 const voiceChat = require('../services/voiceChat');
 const { listReports } = require('../services/voiceChat/report');
 const { canUse } = require('../utils/permissions');
@@ -54,6 +55,14 @@ async function join(message) {
     return reply(message, "❌ La discussion vocale n'est pas encore configurée (clé Gemini manquante).");
   }
 
+  const playing = music.getSession(message.guildId);
+  if (playing) {
+    return reply(
+      message,
+      `🎵 Je joue de la musique dans <#${playing.channelId}>, je n'entends personne. Arrête-la avec \`/musique stop\` pour discuter.`,
+    );
+  }
+
   const current = voiceChat.getSession(message.guildId);
   if (current) {
     return reply(
@@ -88,7 +97,14 @@ async function join(message) {
 
 async function leave(message) {
   const session = voiceChat.getSession(message.guildId);
-  if (!session) return reply(message, '❌ Je ne suis pas en vocal.');
+  if (!session) {
+    return reply(
+      message,
+      music.getSession(message.guildId)
+        ? '🎵 Je joue de la musique : arrête-moi avec `/musique stop`.'
+        : '❌ Je ne suis pas en vocal.',
+    );
+  }
   if (message.member?.voice.channelId !== session.channelId) {
     return reply(message, `❌ Il faut être avec moi dans <#${session.channelId}> pour me faire partir.`);
   }

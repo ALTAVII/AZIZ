@@ -23,6 +23,13 @@ Les commandes slash sont enregistrées automatiquement à chaque démarrage
 - `VOICE_SEARCH=off` désactive la recherche Google. Au-delà du quota gratuit, les recherches sont payantes si la facturation est activée.
 - `VOICE_REPORTS=off` interdit les rapports. Ils sont écrits dans `rapports/` et affichés en direct dans la console.
 
+## Musique
+
+- `services/music/search.js` trouve le morceau, `services/music/index.js` le joue. Aucune clé à configurer.
+- Le son vient de SoundCloud, par une bibliothèque non officielle (`soundcloud.ts`), et les titres Spotify de la page publique de son lecteur intégré. Si l'un des deux change, la recherche peut casser.
+- Les flux chiffrés (DRM) et les extraits de 30 s sont ignorés.
+- Discord n'enlève le casque serveur que si le bot est en vocal. S'il a été sorti de force, il l'enlève à son prochain vocal.
+
 ## Accès admin
 
 Les commandes 🔒 sont ouvertes à la permission Administrateur, ou au rôle `ADMIN_ROLE_ID` sur le serveur principal (`GUILD_ID`).
@@ -45,7 +52,7 @@ Dans le [portail développeur Discord](https://discord.com/developers/applicatio
   - Envoyer des messages (`SendMessages`)
   - Intégrer des liens (`EmbedLinks`)
   - Joindre des fichiers (`AttachFiles`)
-- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/mute`, `/sourd`) ; Se connecter et Parler (discussion vocale).
+- **Selon les commandes utilisées** : Bannir, Expulser et Exclure temporairement des membres ; Gérer les salons (`/clear`) ; Gérer les rôles et Ajouter des réactions (rôles-réactions) ; Rendre muet et Mettre en sourdine des membres (`/mute`, `/sourd`, et casque serveur de `/musique`) ; Se connecter et Parler (discussion vocale, musique).
 
 ## Structure
 

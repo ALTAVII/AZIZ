@@ -8,6 +8,7 @@
 // ============================================================
 
 const playing = require('./services/playing');
+const music = require('./services/music');
 const voiceChat = require('./services/voiceChat');
 const { closeDatabase } = require('./services/database');
 const { stopServer } = require('./keepAlive');
@@ -37,6 +38,8 @@ function installProcessHandlers(resources) {
 
     playing.clear();
     voiceChat.stopAll();
+    // Avant de fermer Discord : le casque serveur ne s'enlève que tant que le bot est connecté
+    await music.stopAll().catch((err) => log.error("Erreur pendant l'arrêt de la musique :", err));
 
     const results = await Promise.allSettled([stopServer(resources.server), resources.client.destroy()]);
     for (const result of results) {

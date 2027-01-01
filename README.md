@@ -29,6 +29,7 @@ Aziz vient de Casablanca, et ça s'entend dès le premier mot. Il s'enflamme vit
 Sur le serveur, il s'occupe de :
 
 - 🎙️ **Discuter en vocal** : écris `@Aziz viens` et parle-lui. Il répond, cherche sur Google et exécute des commandes à la voix.
+- 🎵 **Mettre de la musique** : `/musique jouer` avec un titre, un lien Spotify ou SoundCloud.
 - 🛡️ **Modérer** : bannir, expulser, exclure temporairement, avertir ou vider un salon.
 - ✈️ **Accueillir** : messages d'arrivée et de départ avec une bannière générée pour chaque membre.
 - 🎭 **Distribuer les rôles** : panneaux de rôles-réactions.
@@ -60,9 +61,17 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 - **Recherche Google** : Aziz cherche sur Internet quand on lui pose une question sur l'actualité ou sur quelque chose qu'il ne connaît pas.
 - **Rapports** : rien n'est noté par défaut. Avec `@Aziz viens --rapport`, les phrases où on appelle Aziz et ses réponses sont notées par écrit, un fichier par discussion. Les fichiers sont effacés après 7 jours (le bot l'annonce en arrivant). Un admin reçoit les 10 derniers en privé en écrivant `@Aziz rapport`.
 
+## Musique (`/musique`)
+
+Depuis un salon vocal, `/musique jouer` avec un titre, ou un lien Spotify ou SoundCloud (morceau, album, playlist). La file contient 100 morceaux au maximum, et on ne lit que les 100 premiers titres environ d'une playlist Spotify.
+
+- **Pas de discussion en musique** : Aziz se met en casque serveur et n'entend personne. Il l'enlève en partant. Musique et `@Aziz viens` ne marchent pas en même temps.
+- **D'où vient le son** : Spotify ne fournit pas l'audio. Aziz y lit le titre et cherche le morceau sur SoundCloud. Les versions officielles protégées sont écartées : il joue alors la version la plus proche, parfois mise en ligne par un fan ou remixée.
+- **Départ** : avec `/musique stop`, quand le salon est vide, ou après 3 minutes sans morceau.
+
 ## Commandes
 
-25 commandes slash. `/help` les affiche aussi dans Discord.
+26 commandes slash. `/help` les affiche aussi dans Discord.
 
 **Accès** : 👤 tout le monde · 🔒 administrateurs du serveur · une permission Discord précise (les admins l'ont aussi).
 
@@ -109,12 +118,13 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 
 ### Fun
 
-| Commande   | Options       | Accès | Rôle                                                                  |
-| ---------- | ------------- | ----- | --------------------------------------------------------------------- |
-| `/jouer`   | —             | 👤    | Affiche dans le statut du bot qu'on joue (Valorant ou LoL), DM inclus |
-| `/stop`    | —             | 👤    | Réinitialise le statut du bot, DM inclus                              |
-| `/mute`    | `utilisateur` | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
-| `/sourd`   | `utilisateur` | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
+| Commande   | Options                                                               | Accès | Rôle                                                                  |
+| ---------- | --------------------------------------------------------------------- | ----- | --------------------------------------------------------------------- |
+| `/jouer`   | —                                                                     | 👤    | Affiche dans le statut du bot qu'on joue (Valorant ou LoL), DM inclus |
+| `/stop`    | —                                                                     | 👤    | Réinitialise le statut du bot, DM inclus                              |
+| `/musique` | `jouer` (`recherche`), `pause`, `reprendre`, `passer`, `file`, `stop` | 👤    | Joue de la musique en vocal                                           |
+| `/mute`    | `utilisateur`                                                         | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
+| `/sourd`   | `utilisateur`                                                         | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
 
 ## Système `/aéroport` (Arrivée / Départ)
 

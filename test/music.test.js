@@ -1,0 +1,94 @@
+const { test, mock } = require('node:test');
+const assert = require('node:assert/strict');
+const { PermissionFlagsBits } = require('discord.js');
+const music = require('../src/services/music');
+const { MusicError, cleanTitle, parseLink, parseSpotifyPage, pickBest } = require('../src/services/music/search');
+
+const stream = (protocol = 'hls', snipped = false) => ({ preset: 'aac_160k', snipped, format: { protocol } });
+const track = (title, username, seconds, extra = {}) => ({
+  title,
+  user: { username },
+  duration: seconds * 1000,
+  policy: 'MONETIZE',
+  playback_count: 1000,
+  media: { transcodings: [stream()] },
+  ...extra,
+});
+
+test('parseLink reconnaît Spotify et SoundCloud, et refuse les autres sites', () => {
+  const link = parseLink('https://open.spotify.com/intl-fr/track/4cOdK2wGLETKBW3PvgPWqT?si=abc');
+  assert.deepEqual([link.source, link.type, link.id], ['spotify', 'track', '4cOdK2wGLETKBW3PvgPWqT']);
+  assert.equal(parseLink('https://on.soundcloud.com/abc').source, 'soundcloud');
+  assert.equal(parseLink('pnl au dd'), null);
+  assert.equal(parseLink('Artiste: titre'), null);
+  assert.throws(() => parseLink('https://www.youtube.com/watch?v=x'), MusicError);
+  assert.throws(() => parseLink('https://soundcloud.com.pirate.net/x'), MusicError);
+  assert.throws(() => parseLink('https://open.spotify.com/artist/abc'), MusicError);
+});
+
+test('cleanTitle retire les ajouts de Spotify, sans vider le titre', () => {
+  assert.equal(cleanTitle('Get Lucky (feat. Pharrell Williams)'), 'Get Lucky');
+  assert.equal(cleanTitle('Hey Jude - Remastered 2015'), 'Hey Jude');
+  assert.equal(cleanTitle('(feat. X)'), '(feat. X)');
+});
+
+test('parseSpotifyPage lit un morceau, une playlist, et rejette une page introuvable', () => {
+  const page = (pageProps) =>
+    `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps } })}</script>`;
+  const entity = (data) => page({ state: { data: { entity: data } } });
+  assert.deepEqual(
+    parseSpotifyPage(entity({ type: 'track', name: 'T', artists: [{ name: 'A' }, { name: 'B' }], duration: 5 })),
+    { name: null, requests: [{ title: 'T', artist: 'A, B', durationMs: 5 }] },
+  );
+  const list = parseSpotifyPage(
+    entity({ type: 'playlist', name: 'P', trackList: [{ title: 'T', subtitle: 'A,\u00a0B', duration: 5 }] }),
+  );
+  assert.deepEqual(list, { name: 'P', requests: [{ title: 'T', artist: 'A, B', durationMs: 5 }] });
+  assert.equal(parseSpotifyPage(page({ status: 404 })), null);
+  assert.equal(parseSpotifyPage('<html></html>'), null);
+});
+
+test('pickBest écarte les morceaux chiffrés, les extraits et les autres versions', () => {
+  const request = { title: 'Djadja', artist: 'Aya Nakamura', durationMs: 171_000 };
+  const encrypted = track('Djadja', 'Aya Nakamura', 171, { media: { transcodings: [stream('cbc-encrypted-hls')] } });
+  const snippet = track('Djadja', 'Aya Nakamura', 30, {
+    policy: 'SNIP',
+    media: { transcodings: [stream('hls', true)] },
+  });
+  const slowed = track('Aya Nakamura - Djadja (slowed)', 'x', 171, { playback_count: 9e6 });
+  const upload = track('Aya Nakamura - Djadja', 'fan', 171);
+  const other = track('Pookie', 'Aya Nakamura', 171);
+
+  assert.equal(pickBest([encrypted, snippet, slowed, other, upload], request), upload);
+  assert.equal(pickBest([encrypted, snippet, other], request), null);
+  const djMix = track('Aya Nakamura - Djadja (Rx Dj Polo)', 'Dj Polo', 171, { playback_count: 9e6 });
+  assert.equal(pickBest([djMix, upload], { title: 'aya nakamura djadja' }), upload);
+  // Une version demandée explicitement n'est pas pénalisée
+  assert.equal(pickBest([upload, slowed], { title: 'aya nakamura djadja slowed' }), slowed);
+});
+
+/** État vocal d'un serveur sans session de musique. */
+function botState({ channelId, serverDeaf }, setDeaf) {
+  const guild = { id: 'serveur', name: 'Serveur', members: { me: { voice: { setDeaf } } } };
+  return { id: 'bot', guild, channelId, serverDeaf, client: { user: { id: 'bot' } } };
+}
+
+test("le casque serveur resté d'une musique coupée de force est enlevé au vocal suivant", async () => {
+  const setDeaf = mock.fn(async () => {});
+  const away = botState({ channelId: null, serverDeaf: true }, setDeaf);
+  const joined = botState({ channelId: 'salon', serverDeaf: true }, setDeaf);
+
+  await music.handleVoiceState(away, joined);
+  assert.equal(setDeaf.mock.callCount(), 1);
+  assert.equal(setDeaf.mock.calls[0].arguments[0], false);
+
+  // Mis en casque par un admin alors qu'il est déjà là : on n'y touche pas
+  await music.handleVoiceState(joined, joined);
+  assert.equal(setDeaf.mock.callCount(), 1);
+});
+
+test("l'invitation du bot donne les permissions de la musique", () => {
+  const readme = require('fs').readFileSync(require('path').join(__dirname, '../README.md'), 'utf8');
+  const permissions = BigInt(readme.match(/permissions=(\d+)/)[1]);
+  for (const name of ['Connect', 'Speak', 'DeafenMembers']) assert.ok(permissions & PermissionFlagsBits[name], name);
+});
