@@ -97,16 +97,17 @@ Les configurations des serveurs (`/aéroport`, rôles-réactions, salon de logs)
 
 ## Scripts de maintenance
 
-| Commande                                        | Rôle                                                |
-| ----------------------------------------------- | --------------------------------------------------- |
-| `node scripts/setup-log-channel.js`             | Crée la catégorie BOT et le salon #logs             |
-| `node scripts/setup-role-panel.js`              | Crée le panneau de rôles-réactions                  |
-| `node scripts/remake-role-panel.js`             | Renvoie un nouveau message de panneau               |
-| `node scripts/add-role-game.js "Jeu" "emoji"`   | Ajoute un jeu au panneau                            |
-| `node scripts/style-role-panel.js`              | Applique couleur / icône aux rôles du panneau       |
-| `node scripts/set-profile.js "Nom" "url-image"` | Change le nom / la photo du bot                     |
-| `node scripts/set-banner.js`                    | Change la bannière (`bannière.png` à la racine)     |
-| `node scripts/announce-changelog.js`            | Annonce la dernière version du CHANGELOG dans #logs |
+| Commande                                        | Rôle                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `node scripts/setup-log-channel.js`             | Crée la catégorie BOT et le salon #logs                      |
+| `node scripts/setup-role-panel.js`              | Crée le panneau de rôles-réactions                           |
+| `node scripts/remake-role-panel.js`             | Renvoie un nouveau message de panneau                        |
+| `node scripts/add-role-game.js "Jeu" "emoji"`   | Ajoute un jeu au panneau                                     |
+| `node scripts/style-role-panel.js`              | Applique couleur / icône aux rôles du panneau                |
+| `node scripts/set-profile.js "Nom" "url-image"` | Change le nom / la photo du bot                              |
+| `node scripts/set-banner.js`                    | Change la bannière (`bannière.png` à la racine)              |
+| `node scripts/set-description.js "Texte"`       | Affiche ou change la description du bot (400 caractères max) |
+| `node scripts/announce-changelog.js`            | Annonce la dernière version du CHANGELOG dans #logs          |
 
 ## Qualité du code
 
