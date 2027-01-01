@@ -1,5 +1,6 @@
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const playing = require('../../services/playing');
+const { refreshStatus } = require('../../services/status');
 const { createLogger } = require('../../logger');
 
 const log = createLogger('jouer');
@@ -38,7 +39,7 @@ async function checkStillPlaying(client, userId, session) {
     const resetIfStillCurrent = () => {
       if (playing.get() === session) {
         playing.clear();
-        client.user.setActivity(null);
+        refreshStatus(client);
       }
     };
 
@@ -95,7 +96,7 @@ async function handlePlayGameButton(interaction, type) {
   };
   playing.set(session);
 
-  client.user.setActivity({ name: gameName, type: 0, state: `Joué par ${interaction.user.username}` });
+  refreshStatus(client);
 
   await interaction.update({
     content: `✅ Ton jeu a été défini sur **${gameName}**. Je te recontacterai dans 1 heure !`,

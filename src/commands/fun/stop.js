@@ -1,5 +1,6 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const playing = require('../../services/playing');
+const { refreshStatus } = require('../../services/status');
 
 // /stop — Réinitialise le statut du bot. Commande globale (accessible aussi en DM)
 module.exports = {
@@ -16,7 +17,7 @@ module.exports = {
     }
 
     playing.clear();
-    interaction.client.user.setActivity(null);
+    refreshStatus(interaction.client);
     await interaction.reply({ content: "✅ L'activité a été réinitialisée.", flags: MessageFlags.Ephemeral });
   },
 };
