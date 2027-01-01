@@ -111,31 +111,35 @@ function normalizeBlock(type, rawBlock) {
   };
 }
 
-/** Charge la configuration d'un serveur avec valeurs par défaut pour chaque champ. */
-function loadAirportConfig(guildId) {
-  const loaded = getDatabase().getGuild(KIND, guildId);
+/** Complète une configuration avec les valeurs par défaut de chaque champ. */
+function normalizeConfig(loaded) {
   return {
     arrivee: normalizeBlock('arrivee', loaded?.arrivee),
     depart: normalizeBlock('depart', loaded?.depart),
   };
 }
 
+/** Charge la configuration d'un serveur avec valeurs par défaut pour chaque champ. */
+async function loadAirportConfig(guildId) {
+  const database = await getDatabase();
+  return normalizeConfig(await database.getGuild(KIND, guildId));
+}
+
 /** Sauvegarde la configuration complète d'un serveur. */
-function saveAirportConfig(config, guildId) {
-  const normalized = {
-    arrivee: normalizeBlock('arrivee', config?.arrivee),
-    depart: normalizeBlock('depart', config?.depart),
-  };
-  getDatabase().setGuild(KIND, guildId, normalized);
+async function saveAirportConfig(config, guildId) {
+  const normalized = normalizeConfig(config);
+  const database = await getDatabase();
+  await database.setGuild(KIND, guildId, normalized);
   return normalized;
 }
 
 /** Modifie puis sauvegarde la configuration d'un serveur. */
-function updateAirportConfig(mutate, guildId) {
-  return getDatabase().transaction(() => {
-    const config = loadAirportConfig(guildId);
+async function updateAirportConfig(mutate, guildId) {
+  const database = await getDatabase();
+  return database.updateGuild(KIND, guildId, (current) => {
+    const config = normalizeConfig(current);
     mutate(config);
-    return saveAirportConfig(config, guildId);
+    return normalizeConfig(config);
   });
 }
 
@@ -247,13 +251,14 @@ function buildAirportEmbed({ block, type, context, bannerAttachmentName = null }
  * @param {string} newChannelId
  * @returns {('arrivee' | 'depart')[]} types migrés
  */
-function migrateAirportChannel(guildId, oldChannelId, newChannelId) {
+async function migrateAirportChannel(guildId, oldChannelId, newChannelId) {
   if (!guildId || !oldChannelId || !newChannelId) return [];
-  const current = loadAirportConfig(guildId);
+  const current = await loadAirportConfig(guildId);
   if (!AIRPORT_TYPES.some((type) => current[type].channelId === oldChannelId)) return [];
 
   const migrated = [];
-  updateAirportConfig((config) => {
+  await updateAirportConfig((config) => {
+    migrated.length = 0; // la modification peut être relancée si la connexion coupe
     for (const type of AIRPORT_TYPES) {
       if (config[type].channelId === oldChannelId) {
         config[type].channelId = newChannelId;
@@ -274,13 +279,14 @@ function migrateAirportChannel(guildId, oldChannelId, newChannelId) {
  * @param {string} channelName
  * @returns {{ type: 'arrivee' | 'depart', configuredBy: string | null }[]}
  */
-function markPendingOnChannelDelete(guildId, channelId, channelName) {
+async function markPendingOnChannelDelete(guildId, channelId, channelName) {
   if (!guildId || !channelId) return [];
-  const current = loadAirportConfig(guildId);
+  const current = await loadAirportConfig(guildId);
   if (!AIRPORT_TYPES.some((type) => current[type].channelId === channelId)) return [];
 
   const affected = [];
-  updateAirportConfig((config) => {
+  await updateAirportConfig((config) => {
+    affected.length = 0; // la modification peut être relancée si la connexion coupe
     for (const type of AIRPORT_TYPES) {
       if (config[type].channelId === channelId) {
         affected.push({ type, configuredBy: config[type].configuredBy });
@@ -301,13 +307,14 @@ function markPendingOnChannelDelete(guildId, channelId, channelName) {
  * @param {string} channelName
  * @returns {('arrivee' | 'depart')[]} types réactivés
  */
-function resolvePendingOnChannelCreate(guildId, channelId, channelName) {
+async function resolvePendingOnChannelCreate(guildId, channelId, channelName) {
   if (!guildId || !channelId || !channelName) return [];
-  const current = loadAirportConfig(guildId);
+  const current = await loadAirportConfig(guildId);
   if (!AIRPORT_TYPES.some((type) => current[type].pendingChannelName === channelName)) return [];
 
   const restored = [];
-  updateAirportConfig((config) => {
+  await updateAirportConfig((config) => {
+    restored.length = 0; // la modification peut être relancée si la connexion coupe
     for (const type of AIRPORT_TYPES) {
       if (config[type].pendingChannelName === channelName) {
         config[type].channelId = channelId;

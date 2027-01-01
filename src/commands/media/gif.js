@@ -66,10 +66,7 @@ async function imageToGif(inputBuffer, quality) {
   const { width } = await sharp(inputBuffer).metadata();
   return fitUnderLimit(
     (settings) =>
-      sharp(inputBuffer)
-        .resize({ width: settings.width, withoutEnlargement: true })
-        .gif(quality.image.gif)
-        .toBuffer(),
+      sharp(inputBuffer).resize({ width: settings.width, withoutEnlargement: true }).gif(quality.image.gif).toBuffer(),
     { width, fps: MIN_FPS },
   );
 }
@@ -94,8 +91,7 @@ async function videoToGif(inputBuffer, originalName, quality) {
     await fs.writeFile(tempInput, inputBuffer);
 
     const tempPalette = path.join(tempDir, 'palette.png');
-    const run = (command) =>
-      new Promise((resolve, reject) => command.on('end', resolve).on('error', reject).run());
+    const run = (command) => new Promise((resolve, reject) => command.on('end', resolve).on('error', reject).run());
 
     const encode = async ({ width, fps }) => {
       const scaleFilter = `fps=${fps},scale=${width}:-1:flags=lanczos`;
@@ -105,11 +101,16 @@ async function videoToGif(inputBuffer, originalName, quality) {
         ffmpeg(tempInput)
           .outputOptions([
             '-y',
-            '-t', String(MAX_VIDEO_SECONDS),
-            '-vf', `${scaleFilter},palettegen=stats_mode=diff`,
-            '-threads', '1',
-            '-frames:v', '1',
-            '-update', '1',
+            '-t',
+            String(MAX_VIDEO_SECONDS),
+            '-vf',
+            `${scaleFilter},palettegen=stats_mode=diff`,
+            '-threads',
+            '1',
+            '-frames:v',
+            '1',
+            '-update',
+            '1',
           ])
           .output(tempPalette),
       );

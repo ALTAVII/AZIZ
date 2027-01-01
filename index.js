@@ -21,8 +21,8 @@ const { createLogger } = require('./src/logger');
 const log = createLogger('bot');
 
 async function main() {
-  // Une base illisible doit arrêter le démarrage, pas faire croire que rien n'est configuré
-  getDatabase();
+  // Une base inaccessible doit arrêter le démarrage, pas faire croire que rien n'est configuré
+  await getDatabase();
 
   const client = createClient();
   const resources = { client, server: null };

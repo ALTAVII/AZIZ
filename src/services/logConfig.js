@@ -7,22 +7,22 @@ const { getDatabase } = require('./database');
 
 const KEY = 'log';
 
-function loadLogConfig() {
-  return { logChannelId: null, ...getDatabase().getSetting(KEY) };
+async function loadLogConfig() {
+  const database = await getDatabase();
+  return { logChannelId: null, ...(await database.getSetting(KEY)) };
 }
 
-function saveLogConfig(config) {
-  getDatabase().setSetting(KEY, config);
+async function saveLogConfig(config) {
+  const database = await getDatabase();
+  await database.setSetting(KEY, config);
 }
 
 /** Modifie puis sauvegarde la configuration. */
-function updateLogConfig(mutate) {
-  return getDatabase().transaction(() => {
-    const config = loadLogConfig();
-    mutate(config);
-    saveLogConfig(config);
-    return config;
-  });
+async function updateLogConfig(mutate) {
+  const config = await loadLogConfig();
+  mutate(config);
+  await saveLogConfig(config);
+  return config;
 }
 
 module.exports = { loadLogConfig, saveLogConfig, updateLogConfig };

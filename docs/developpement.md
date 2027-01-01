@@ -4,7 +4,7 @@ Notes techniques pour les personnes qui maintiennent Aziz. Pour utiliser le bot,
 
 ## Démarrage
 
-Node.js 22.13 ou plus récent.
+Node.js 22.12 ou plus récent.
 
 ```bash
 npm install
@@ -87,11 +87,13 @@ module.exports = {
 
 ## Base de données
 
-Les configurations des serveurs (`/aéroport`, rôles-réactions, salon de logs) sont dans une base SQLite, `data/aziz.db`. Elle est créée au premier démarrage et n'est jamais envoyée sur Git. `DATABASE_FILE` dans `.env` change son emplacement.
+Les configurations des serveurs (`/aéroport`, rôles-réactions, salon de logs) sont dans une base MySQL ou MariaDB en ligne. Le bot crée ses deux tables (`aziz_guild_config` et `aziz_settings`) au premier démarrage.
 
-- **Sauvegarde** : arrêter le bot, puis copier `data/aziz.db`.
+- **Créer la base sur un panel Pterodactyl** : onglet **Databases** → **New Database**, puis recopier les informations dans `.env`. `Endpoint` donne `DB_HOST` et `DB_PORT` (les deux parties autour du `:`).
+- **Connexion chiffrée** : `DB_SSL=on` vérifie le certificat de la base. `DB_SSL=self-signed` chiffre sans le vérifier, ce qu'il faut pour la plupart des MySQL 8 d'hébergeurs.
 - **Anciens fichiers** : `airportConfig.json`, `roleReactions.json` et `logConfig.json`, placés à la racine, sont importés une seule fois au démarrage. Ils ne sont pas modifiés, et un serveur déjà présent dans la base garde sa configuration.
-- **Base illisible** : le bot refuse de démarrer, pour ne pas repartir avec une configuration vide.
+- **Base inaccessible** : le bot refuse de démarrer et affiche la raison. Si elle coupe ensuite, les commandes concernées échouent sans arrêter le bot, puis remarchent quand elle revient.
+- **Tests avec une vraie base** : `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_NAME`, `TEST_DB_USER` et `TEST_DB_PASSWORD`. Ils effacent les tables du bot : ne jamais y mettre la base utilisée par le bot.
 
 ## Scripts de maintenance
 

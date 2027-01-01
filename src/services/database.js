@@ -1,8 +1,8 @@
 // ============================================================
-// database.js — Configurations enregistrées dans une base SQLite (data/aziz.db)
+// database.js — Configurations enregistrées dans une base MySQL / MariaDB en ligne
 //
-//   guild_config  une ligne par serveur et par système ('rolereact' | 'airport')
-//   settings      réglages du bot entier (salon de logs, imports déjà faits)
+//   aziz_guild_config  une ligne par serveur et par système ('rolereact' | 'airport')
+//   aziz_settings      réglages du bot entier (salon de logs, imports déjà faits)
 //
 // Les anciens fichiers JSON sont importés une seule fois, dès qu'ils sont trouvés. Ils ne sont
 // ni modifiés ni supprimés, et n'écrasent jamais ce qui est déjà dans la base.
@@ -10,88 +10,192 @@
 
 const fs = require('fs');
 const path = require('path');
-const { DatabaseSync } = require('node:sqlite');
-const { DATABASE_FILE, GUILD_ID, LEGACY_JSON_FILES } = require('../config');
+const { setTimeout } = require('timers/promises');
+const mysql = require('mysql2/promise');
+const { DATABASE, GUILD_ID, LEGACY_JSON_FILES } = require('../config');
 const { createLogger } = require('../logger');
 
 const log = createLogger('database');
 
-const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS guild_config (
-    kind     TEXT NOT NULL,
-    guild_id TEXT NOT NULL,
-    data     TEXT NOT NULL,
+// LONGTEXT et pas JSON : MySQL changerait l'ordre des clés, donc celui des jeux du panneau de rôles
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS aziz_guild_config (
+    kind     VARCHAR(32) NOT NULL,
+    guild_id VARCHAR(32) NOT NULL,
+    data     LONGTEXT NOT NULL,
     PRIMARY KEY (kind, guild_id)
-  );
-  CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-`;
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS aziz_settings (
+    name  VARCHAR(64) NOT NULL PRIMARY KEY,
+    value LONGTEXT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+];
+
+// Connexion coupée par le serveur ou le réseau, ou deux écritures qui se bloquent : on réessaie
+const RETRY_CODES = new Set(['PROTOCOL_CONNECTION_LOST', 'ECONNRESET', 'EPIPE', 'ER_LOCK_DEADLOCK']);
+const MAX_ATTEMPTS = 4;
+
+// Chiffrement de la connexion (DB_SSL)
+const SSL_MODES = {
+  on: {},
+  'self-signed': { rejectUnauthorized: false },
+};
+
+const CONNECTION_ERRORS = {
+  ER_ACCESS_DENIED_ERROR: 'utilisateur ou mot de passe refusé (DB_USER, DB_PASSWORD)',
+  ER_DBACCESS_DENIED_ERROR: "cet utilisateur n'a pas accès à la base (DB_NAME)",
+  ER_BAD_DB_ERROR: "cette base n'existe pas (DB_NAME)",
+  ER_HOST_NOT_PRIVILEGED: "la base refuse les connexions depuis cette adresse (« Connections from » dans l'hébergeur)",
+  ECONNREFUSED: 'connexion refusée (DB_HOST, DB_PORT)',
+  ENOTFOUND: 'adresse introuvable (DB_HOST)',
+  ETIMEDOUT: 'aucune réponse (DB_HOST, DB_PORT)',
+};
+
+/** Raison d'un échec de connexion, en clair et sans le mot de passe. */
+function explainConnectionError(err) {
+  if (/RSA public key/.test(err.message))
+    return 'la base exige une connexion chiffrée (ajoute DB_SSL=self-signed dans .env)';
+  if (/self.signed certificate/i.test(err.message))
+    return 'certificat non reconnu (DB_SSL=self-signed pour l’accepter)';
+  return CONNECTION_ERRORS[err.code] ?? err.message;
+}
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-class Database {
-  /** @param {string} file Chemin de la base, ou ':memory:' */
-  constructor(file) {
-    if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-    this.db = new DatabaseSync(file);
-    try {
-      // Un script de maintenance peut écrire pendant que le bot tourne : on attend son tour
-      this.db.exec('PRAGMA busy_timeout = 5000');
-      this.db.exec(SCHEMA);
-    } catch (err) {
-      this.db.close();
-      throw new Error(`Base ${file} inutilisable : ${err.message}`, { cause: err });
-    }
+/** Lectures et écritures, sur la réserve de connexions ou à l'intérieur d'une transaction. */
+class Queries {
+  /** @param {(sql: string, values: string[]) => Promise<any>} execute */
+  constructor(execute) {
+    this.execute = execute;
   }
 
-  /** @returns {object | null} */
-  getGuild(kind, guildId) {
-    const row = this.db.prepare('SELECT data FROM guild_config WHERE kind = ? AND guild_id = ?').get(kind, guildId);
-    return row ? JSON.parse(row.data) : null;
+  /** @returns {Promise<object | null>} */
+  async getGuild(kind, guildId) {
+    const rows = await this.execute('SELECT data FROM aziz_guild_config WHERE kind = ? AND guild_id = ?', [
+      kind,
+      guildId,
+    ]);
+    return rows.length ? JSON.parse(rows[0].data) : null;
   }
 
-  setGuild(kind, guildId, data) {
-    this.db
-      .prepare(
-        'INSERT INTO guild_config (kind, guild_id, data) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data',
-      )
-      .run(kind, guildId, JSON.stringify(data));
+  async setGuild(kind, guildId, data) {
+    const json = JSON.stringify(data);
+    await this.execute(
+      'INSERT INTO aziz_guild_config (kind, guild_id, data) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = ?',
+      [kind, guildId, json, json],
+    );
   }
 
-  /** @returns {any} null si le réglage n'existe pas */
-  getSetting(key) {
-    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
-    return row ? JSON.parse(row.value) : null;
+  /** @returns {Promise<any>} null si le réglage n'existe pas */
+  async getSetting(name) {
+    const rows = await this.execute('SELECT value FROM aziz_settings WHERE name = ?', [name]);
+    return rows.length ? JSON.parse(rows[0].value) : null;
   }
 
-  setSetting(key, value) {
-    this.db
-      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value')
-      .run(key, JSON.stringify(value));
+  async setSetting(name, value) {
+    const json = JSON.stringify(value);
+    await this.execute('INSERT INTO aziz_settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = ?', [
+      name,
+      json,
+      json,
+    ]);
+  }
+}
+
+class Database extends Queries {
+  /** @param {import('mysql2/promise').Pool} pool */
+  constructor(pool) {
+    super((sql, values) => this.#retry(async () => (await pool.execute(sql, values))[0]));
+    this.pool = pool;
   }
 
   /**
-   * Tout est enregistré, ou rien si `run` lève une erreur. `run` doit être synchrone.
-   * @template T
-   * @param {() => T} run
-   * @returns {T}
+   * Ouvre la base et crée les tables si besoin.
+   * @param {{ host: string, port: number, user: string, password: string, database: string, sslMode?: string }} options
    */
-  transaction(run) {
-    this.db.exec('BEGIN IMMEDIATE');
+  static async open({ sslMode, ...options }) {
+    if (sslMode && !SSL_MODES[sslMode]) throw new Error('DB_SSL doit valoir « on » ou « self-signed »');
+    const pool = mysql.createPool({
+      ...options,
+      ...(sslMode && { ssl: SSL_MODES[sslMode] }),
+      charset: 'utf8mb4',
+      connectionLimit: 5,
+      connectTimeout: 10_000,
+      enableKeepAlive: true,
+    });
+    const database = new Database(pool);
     try {
-      const result = run();
-      this.db.exec('COMMIT');
-      return result;
+      for (const sql of TABLES) await database.execute(sql, []);
+      return database;
     } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
+      await pool.end().catch(() => {});
+      throw new Error(`Base de données inaccessible : ${explainConnectionError(err)}`, { cause: err });
     }
   }
 
-  close() {
-    this.db.close();
+  async #retry(run) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run();
+      } catch (err) {
+        if (!RETRY_CODES.has(err.code) || attempt === MAX_ATTEMPTS) throw err;
+        log.debug(`Nouvel essai après ${err.code}`);
+        // Délai variable, pour que deux écritures bloquées ne se recroisent pas
+        await setTimeout(attempt * 50 * (1 + Math.random()));
+      }
+    }
+  }
+
+  /**
+   * Tout est enregistré, ou rien si `run` échoue. `run` peut être relancé.
+   * @template T
+   * @param {(queries: Queries) => Promise<T>} run
+   * @returns {Promise<T>}
+   */
+  transaction(run) {
+    return this.#retry(async () => {
+      const connection = await this.pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const result = await run(new Queries(async (sql, values) => (await connection.execute(sql, values))[0]));
+        await connection.commit();
+        connection.release();
+        return result;
+      } catch (err) {
+        // Fermer la connexion annule la transaction, même si le serveur ne répond plus
+        connection.destroy();
+        throw err;
+      }
+    });
+  }
+
+  /**
+   * Lit, modifie puis enregistre la configuration d'un serveur. La ligne est verrouillée : deux
+   * modifications simultanées (ou un script lancé à côté du bot) ne s'effacent pas l'une l'autre.
+   * @template T
+   * @param {(current: object | null) => T} change Retourne la configuration à enregistrer
+   * @returns {Promise<T>}
+   */
+  updateGuild(kind, guildId, change) {
+    return this.transaction(async (queries) => {
+      const key = [kind, guildId];
+      // Crée la ligne si besoin (« null » = pas encore configuré) et la verrouille dans tous les cas
+      await queries.execute(
+        "INSERT INTO aziz_guild_config (kind, guild_id, data) VALUES (?, ?, 'null') ON DUPLICATE KEY UPDATE data = data",
+        key,
+      );
+      const [row] = await queries.execute(
+        'SELECT data FROM aziz_guild_config WHERE kind = ? AND guild_id = ? FOR UPDATE',
+        key,
+      );
+      const next = change(JSON.parse(row.data));
+      await queries.setGuild(kind, guildId, next);
+      return next;
+    });
+  }
+
+  async close() {
+    await this.pool.end();
   }
 }
 
@@ -115,18 +219,19 @@ function readLegacyJson(file) {
 }
 
 /** Ajoute les serveurs d'un ancien fichier. Ceux déjà dans la base sont gardés tels quels. */
-function importGuilds(database, kind, guilds, fileName) {
+async function importGuilds(queries, kind, guilds) {
   let imported = 0;
+  let kept = 0;
   for (const [guildId, data] of Object.entries(isObject(guilds) ? guilds : {})) {
     if (!isObject(data)) continue;
-    if (database.getGuild(kind, guildId)) {
-      log.warn(`${fileName} : serveur ${guildId} déjà dans la base, ancienne configuration ignorée`);
-      continue;
+    if (await queries.getGuild(kind, guildId)) {
+      kept++;
+    } else {
+      await queries.setGuild(kind, guildId, data);
+      imported++;
     }
-    database.setGuild(kind, guildId, data);
-    imported++;
   }
-  log.info(`${fileName} importé : ${imported} serveur(s)`);
+  return `${imported} serveur(s)${kept ? `, ${kept} déjà dans la base et gardé(s) tel(s) quel(s)` : ''}`;
 }
 
 /**
@@ -135,52 +240,72 @@ function importGuilds(database, kind, guilds, fileName) {
  * @param {{ roleReactions: string, airport: string, log: string }} files
  * @param {string} [homeGuildId] Serveur du panneau de l'ancien format, qui n'en connaissait qu'un
  */
-function importLegacyJson(database, files, homeGuildId) {
-  const importOnce = (file, run) => {
+async function importLegacyJson(database, files, homeGuildId) {
+  const importOnce = async (file, run) => {
     const name = path.basename(file);
-    if (database.getSetting(`import:${name}`)) return;
+    if (await database.getSetting(`import:${name}`)) return;
     const content = readLegacyJson(file);
     if (!content) return;
-    database.transaction(() => {
-      // `false` : il reste quelque chose à importer, on réessaiera au prochain démarrage
-      if (run(content, name) !== false) database.setSetting(`import:${name}`, new Date().toISOString());
+    const summary = await database.transaction(async (queries) => {
+      const result = await run(queries, content);
+      await queries.setSetting(`import:${name}`, new Date().toISOString());
+      return result;
     });
+    log.info(`${name} importé : ${summary}`);
   };
 
-  importOnce(files.roleReactions, ({ guilds, channelId, messageId, roles }, name) => {
-    const all = isObject(guilds) ? { ...guilds } : {};
-    if (roles && !homeGuildId) {
-      log.warn(`${name} : ancien panneau détecté mais GUILD_ID est absent, import reporté`);
-      return false;
-    }
-    if (roles && !all[homeGuildId]) all[homeGuildId] = { channelId, messageId, roles, messages: {} };
-    importGuilds(database, 'rolereact', all, name);
-  });
+  const { roles: oldPanel } = readLegacyJson(files.roleReactions) ?? {};
+  if (oldPanel && !homeGuildId) {
+    log.warn('roleReactions.json : ancien panneau détecté mais GUILD_ID est absent, import reporté');
+  } else {
+    await importOnce(files.roleReactions, (queries, { guilds, channelId, messageId, roles }) => {
+      const all = isObject(guilds) ? { ...guilds } : {};
+      if (roles && !all[homeGuildId]) all[homeGuildId] = { channelId, messageId, roles, messages: {} };
+      return importGuilds(queries, 'rolereact', all);
+    });
+  }
 
-  importOnce(files.airport, ({ guilds }, name) => importGuilds(database, 'airport', guilds, name));
+  await importOnce(files.airport, (queries, { guilds }) => importGuilds(queries, 'airport', guilds));
 
-  importOnce(files.log, (content, name) => {
-    if (database.getSetting('log')) return log.warn(`${name} : réglage déjà dans la base, ancien fichier ignoré`);
-    database.setSetting('log', content);
-    log.info(`${name} importé`);
+  await importOnce(files.log, async (queries, content) => {
+    if (await queries.getSetting('log')) return 'réglage déjà dans la base, gardé tel quel';
+    await queries.setSetting('log', content);
+    return 'salon de logs';
   });
 }
 
+async function openBotDatabase() {
+  const required = { DB_HOST: DATABASE.host, DB_NAME: DATABASE.database, DB_USER: DATABASE.user };
+  const missing = Object.keys(required).filter((name) => !required[name]);
+  if (missing.length) throw new Error(`Base de données non configurée : ${missing.join(', ')} à remplir dans .env`);
+
+  const database = await Database.open(DATABASE);
+  try {
+    await importLegacyJson(database, LEGACY_JSON_FILES, GUILD_ID);
+  } catch (err) {
+    await database.close();
+    throw err;
+  }
+  log.info(`Connecté à la base ${DATABASE.database}`);
+  return database;
+}
+
+/** @type {Promise<Database> | null} */
 let current = null;
 
 /** Base du bot, ouverte (et remplie avec les anciens fichiers) au premier appel. */
 function getDatabase() {
-  if (!current) {
-    const database = new Database(DATABASE_FILE);
-    importLegacyJson(database, LEGACY_JSON_FILES, GUILD_ID);
-    current = database;
-  }
+  current ??= openBotDatabase().catch((err) => {
+    current = null; // on pourra réessayer
+    throw err;
+  });
   return current;
 }
 
-function closeDatabase() {
-  current?.close();
+async function closeDatabase() {
+  const database = await current;
   current = null;
+  await database?.close();
 }
 
 module.exports = {
@@ -190,6 +315,6 @@ module.exports = {
   closeDatabase,
   /** Tests : remplace la base du bot. */
   _setDatabase: (database) => {
-    current = database;
+    current = Promise.resolve(database);
   },
 };

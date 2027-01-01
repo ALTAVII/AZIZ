@@ -12,7 +12,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 client.once('clientReady', async () => {
   try {
-    const config = loadRoleReactions();
+    const config = await loadRoleReactions();
     if (!config.channelId) {
       console.error('❌ Aucun channelId trouvé dans la base.');
       process.exit(1);
@@ -26,7 +26,7 @@ client.once('clientReady', async () => {
       await message.react(emoji);
     }
 
-    updateRoleReactions((current) => {
+    await updateRoleReactions((current) => {
       current.messageId = message.id;
     });
 

@@ -49,7 +49,7 @@ client.once('clientReady', async () => {
       console.log(`ℹ️ Salon existant réutilisé : #${CHANNEL_NAME}`);
     }
 
-    updateLogConfig((config) => {
+    await updateLogConfig((config) => {
       config.logChannelId = channel.id;
     });
     console.log(`✅ Base mise à jour avec le salon ${channel.id}`);

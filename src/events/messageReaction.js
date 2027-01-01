@@ -34,7 +34,7 @@ async function handleRoleReaction(reaction, user, action) {
       : `<:${reaction.emoji.name}:${reaction.emoji.id}>`
     : reaction.emoji.name;
 
-  const roleEntry = findRoleReaction(guildId, reaction.message.id, emojiKey, reaction.emoji);
+  const roleEntry = await findRoleReaction(guildId, reaction.message.id, emojiKey, reaction.emoji);
   if (!roleEntry) return;
 
   const guild =

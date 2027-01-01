@@ -69,7 +69,7 @@ module.exports = {
         });
       }
 
-      addMessageRoleReaction(interaction.guildId, {
+      await addMessageRoleReaction(interaction.guildId, {
         channelId: targetMessage.channel.id,
         messageId: targetMessage.id,
         emoji,
@@ -83,7 +83,7 @@ module.exports = {
     }
 
     // Cas 2 : Panneau principal
-    const currentConfig = loadRoleReactions(interaction.guildId);
+    const currentConfig = await loadRoleReactions(interaction.guildId);
     if (!currentConfig.messageId) {
       return interaction.editReply({
         content:
@@ -91,7 +91,7 @@ module.exports = {
       });
     }
 
-    const config = updateRoleReactions((current) => {
+    const config = await updateRoleReactions((current) => {
       current.roles[emoji] = { roleId: role.id, label };
     }, interaction.guildId);
 

@@ -20,7 +20,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 client.once('clientReady', async () => {
   try {
-    const existing = loadRoleReactions();
+    const existing = await loadRoleReactions();
     if (!existing.messageId || !existing.channelId) {
       console.error('❌ Aucun panneau existant trouvé dans la base.');
       process.exit(1);
@@ -41,7 +41,7 @@ client.once('clientReady', async () => {
       console.log(`ℹ️ Rôle existant réutilisé : ${label}`);
     }
 
-    const config = updateRoleReactions((current) => {
+    const config = await updateRoleReactions((current) => {
       current.roles[emoji] = { roleId: role.id, label };
     });
 

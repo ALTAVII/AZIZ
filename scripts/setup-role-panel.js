@@ -53,7 +53,7 @@ client.once('clientReady', async () => {
     }
 
     config.messageId = message.id;
-    saveRoleReactions(config);
+    await saveRoleReactions(config);
 
     console.log('✅ Panneau de rôles-réactions créé avec succès dans le salon', CHANNEL_ID);
   } catch (err) {

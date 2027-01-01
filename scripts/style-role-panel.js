@@ -22,7 +22,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 client.once('clientReady', async () => {
   try {
-    const config = loadRoleReactions();
+    const config = await loadRoleReactions();
     const guild = await client.guilds.fetch(GUILD_ID);
     await guild.roles.fetch();
 

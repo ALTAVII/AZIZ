@@ -78,7 +78,7 @@ async function handleMemberEvent(member, type) {
   const guild = member?.guild;
   if (!guild) return;
 
-  const config = loadAirportConfig(guild.id);
+  const config = await loadAirportConfig(guild.id);
   const block = config[type];
   if (!block.actif || !block.channelId) return;
 
@@ -148,7 +148,7 @@ async function notifyChannelDeleted(channel, type, configuredBy) {
 async function handleChannelDelete(channel) {
   if (!channel?.guildId || !channel.guild) return;
 
-  const affected = markPendingOnChannelDelete(channel.guildId, channel.id, channel.name);
+  const affected = await markPendingOnChannelDelete(channel.guildId, channel.id, channel.name);
   if (affected.length === 0) return;
 
   log.info(
@@ -168,7 +168,7 @@ async function handleChannelDelete(channel) {
 async function handleChannelCreate(channel) {
   if (!channel?.guildId || channel.type !== ChannelType.GuildText) return;
 
-  const restored = resolvePendingOnChannelCreate(channel.guildId, channel.id, channel.name);
+  const restored = await resolvePendingOnChannelCreate(channel.guildId, channel.id, channel.name);
   if (restored.length === 0) return;
 
   log.info(

@@ -44,7 +44,7 @@ function installProcessHandlers(resources) {
     }
 
     try {
-      closeDatabase();
+      await closeDatabase();
     } catch (err) {
       log.error('Erreur pendant la fermeture de la base :', err);
     }

@@ -40,7 +40,7 @@ module.exports = {
         return interaction.editReply({ content: `❌ ${err.message}` });
       }
 
-      const { removed, removedKey } = removeMessageRoleReaction(interaction.guildId, targetMessage.id, emoji);
+      const { removed, removedKey } = await removeMessageRoleReaction(interaction.guildId, targetMessage.id, emoji);
       if (!removed) {
         return interaction.editReply({ content: `❌ Aucun rôle-réaction n'est associé à ${emoji} sur ce message.` });
       }
@@ -61,12 +61,12 @@ module.exports = {
     }
 
     // Cas 2 : Panneau principal
-    const currentConfig = loadRoleReactions(interaction.guildId);
+    const currentConfig = await loadRoleReactions(interaction.guildId);
     if (!currentConfig.roles[emoji]) {
       return interaction.editReply({ content: `❌ Aucun jeu n'est associé à ${emoji}.` });
     }
 
-    const config = updateRoleReactions((current) => {
+    const config = await updateRoleReactions((current) => {
       delete current.roles[emoji];
     }, interaction.guildId);
 

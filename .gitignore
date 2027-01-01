@@ -2,8 +2,7 @@
 .env
 .vs/
 
-# Base de données et anciennes configurations des serveurs
-data/
+# Anciennes configurations des serveurs, importées dans la base de données
 /airportConfig.json
 /roleReactions.json
 /logConfig.json

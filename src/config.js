@@ -39,8 +39,15 @@ module.exports = {
   // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',
 
-  // Base SQLite des configurations de serveurs
-  DATABASE_FILE: process.env.DATABASE_FILE || path.join(ROOT, 'data', 'aziz.db'),
+  // Base MySQL / MariaDB des configurations de serveurs
+  DATABASE: {
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT) || 3306,
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    sslMode: process.env.DB_SSL,
+  },
   // Anciens fichiers de configuration, importés une fois dans la base (voir services/database.js)
   LEGACY_JSON_FILES: {
     roleReactions: path.join(ROOT, 'roleReactions.json'),

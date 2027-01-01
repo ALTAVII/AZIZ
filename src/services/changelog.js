@@ -66,7 +66,7 @@ async function checkAndAnnounceNouveaute(client) {
   if (entries.length === 0) return;
 
   const latest = entries[0];
-  const logConfig = loadLogConfig();
+  const logConfig = await loadLogConfig();
 
   if (logConfig.lastAnnouncedVersion === latest.version) return;
   if (!logConfig.logChannelId) return;
@@ -76,7 +76,7 @@ async function checkAndAnnounceNouveaute(client) {
     await logChannel.send({ embeds: [buildAnnouncementEmbed(latest)] });
     log.info(`Annonce automatique publiée pour la version ${latest.version}`);
 
-    saveLogConfig({ ...logConfig, lastAnnouncedVersion: latest.version });
+    await saveLogConfig({ ...logConfig, lastAnnouncedVersion: latest.version });
   } catch (err) {
     log.error("Erreur lors de l'annonce automatique :", err);
   }

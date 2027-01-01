@@ -21,9 +21,8 @@ const KIND = 'rolereact';
 
 const emptyConfig = () => ({ channelId: null, messageId: null, roles: {}, messages: {} });
 
-/** Configuration du panneau et des messages d'un serveur (par défaut : le serveur principal). */
-function loadRoleReactions(guildId = GUILD_ID) {
-  const loaded = guildId ? getDatabase().getGuild(KIND, guildId) : null;
+/** Complète une configuration lue dans la base. */
+function normalizeConfig(loaded) {
   return {
     ...emptyConfig(),
     ...loaded,
@@ -32,17 +31,30 @@ function loadRoleReactions(guildId = GUILD_ID) {
   };
 }
 
-function saveRoleReactions(config, guildId = GUILD_ID) {
+function requireGuild(guildId) {
   if (!guildId) throw new Error('GUILD_ID est requis pour enregistrer les rôles-réactions.');
-  getDatabase().setGuild(KIND, guildId, config);
+}
+
+/** Configuration du panneau et des messages d'un serveur (par défaut : le serveur principal). */
+async function loadRoleReactions(guildId = GUILD_ID) {
+  if (!guildId) return emptyConfig();
+  const database = await getDatabase();
+  return normalizeConfig(await database.getGuild(KIND, guildId));
+}
+
+async function saveRoleReactions(config, guildId = GUILD_ID) {
+  requireGuild(guildId);
+  const database = await getDatabase();
+  await database.setGuild(KIND, guildId, config);
 }
 
 /** Modifie la configuration d'un serveur et la sauvegarde. Retourne la configuration à jour. */
-function updateRoleReactions(mutate, guildId = GUILD_ID) {
-  return getDatabase().transaction(() => {
-    const config = loadRoleReactions(guildId);
+async function updateRoleReactions(mutate, guildId = GUILD_ID) {
+  requireGuild(guildId);
+  const database = await getDatabase();
+  return database.updateGuild(KIND, guildId, (current) => {
+    const config = normalizeConfig(current);
     mutate(config);
-    saveRoleReactions(config, guildId);
     return config;
   });
 }
@@ -157,8 +169,8 @@ function findRoleEntry(rolesMap, emojiKey, reactionEmoji) {
  * @param {import('discord.js').ReactionEmoji} [reactionEmoji]
  * @returns {{ roleId: string, label?: string } | undefined}
  */
-function findRoleReaction(guildId, messageId, emojiKey, reactionEmoji) {
-  const config = loadRoleReactions(guildId);
+async function findRoleReaction(guildId, messageId, emojiKey, reactionEmoji) {
+  const config = await loadRoleReactions(guildId);
 
   // 1. Messages enregistrés individuellement
   const msgRoles = config.messages?.[messageId]?.roles;
@@ -178,7 +190,7 @@ function findRoleReaction(guildId, messageId, emojiKey, reactionEmoji) {
  * @param {string} guildId
  * @param {{ channelId: string, messageId: string, emoji: string, roleId: string, label?: string }} param1
  */
-function addMessageRoleReaction(guildId, { channelId, messageId, emoji, roleId, label }) {
+async function addMessageRoleReaction(guildId, { channelId, messageId, emoji, roleId, label }) {
   return updateRoleReactions((current) => {
     if (!current.messages) current.messages = {};
     if (!current.messages[messageId]) {
@@ -202,10 +214,11 @@ function addMessageRoleReaction(guildId, { channelId, messageId, emoji, roleId, 
  * @param {string} emoji
  * @returns {{ config: object, removed: boolean, removedKey: string | null }}
  */
-function removeMessageRoleReaction(guildId, messageId, emoji) {
+async function removeMessageRoleReaction(guildId, messageId, emoji) {
   let removedKey = null;
 
-  const config = updateRoleReactions((current) => {
+  const config = await updateRoleReactions((current) => {
+    removedKey = null; // la modification peut être relancée si la connexion coupe
     const cleanTarget = emoji.replace(/\uFE0F/g, '');
 
     // Suppression dans messages[messageId]

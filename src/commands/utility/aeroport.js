@@ -245,7 +245,9 @@ module.exports = {
 
   async execute(interaction) {
     const userId = interaction.user.id;
-    const saved = loadAirportConfig(interaction.guildId);
+    // La base est en ligne : on répond à Discord avant de l'interroger (il n'attend que 3 secondes)
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const saved = await loadAirportConfig(interaction.guildId);
     const draft = {
       arrivee: { ...saved.arrivee },
       depart: { ...saved.depart },
@@ -255,8 +257,7 @@ module.exports = {
 
     const render = () => buildPanelPayload({ draft, dirty, selectedType, userId, guild: interaction.guild });
 
-    await interaction.reply({ ...render(), flags: MessageFlags.Ephemeral });
-    const message = await interaction.fetchReply();
+    const message = await interaction.editReply(render());
 
     const collector = message.createMessageComponentCollector({
       filter: (i) => i.user.id === userId,
@@ -407,7 +408,8 @@ module.exports = {
             }
           }
 
-          const finalConfig = updateAirportConfig((config) => {
+          await i.deferUpdate();
+          const finalConfig = await updateAirportConfig((config) => {
             for (const type of AIRPORT_TYPES) {
               config[type] = {
                 ...draft[type],
@@ -418,7 +420,7 @@ module.exports = {
           }, interaction.guildId);
 
           collector.stop('saved');
-          await i.update({
+          await i.editReply({
             content:
               `✅ **Configuration Aéroport enregistrée !**\n` +
               `• 🛬 **Arrivée** : ${formatBlockSummary(finalConfig.arrivee)}\n` +

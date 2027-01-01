@@ -30,7 +30,7 @@ module.exports = {
 
     const messageInput = interaction.options.getString('message');
     const salonOption = interaction.options.getChannel('salon');
-    const config = loadRoleReactions(interaction.guildId);
+    const config = await loadRoleReactions(interaction.guildId);
 
     let message;
     let isExisting = false;
@@ -55,7 +55,7 @@ module.exports = {
       }
     }
 
-    updateRoleReactions((current) => {
+    await updateRoleReactions((current) => {
       current.channelId = message.channel.id;
       current.messageId = message.id;
     }, interaction.guildId);

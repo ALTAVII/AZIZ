@@ -1,7 +1,8 @@
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { ChannelType } = require('discord.js');
-const { Database, _setDatabase, closeDatabase, getDatabase } = require('../src/services/database');
+const { _setDatabase, closeDatabase, getDatabase } = require('../src/services/database');
+const { MemoryDatabase } = require('../test-helpers/memoryDatabase');
 const {
   DISCORD_LIMITS,
   normalizeHexColor,
@@ -21,7 +22,7 @@ const { handleMemberEvent, handleChannelDelete, handleChannelCreate } = require(
 
 const GUILD_ID = 'guild_airport_1';
 
-beforeEach(() => _setDatabase(new Database(':memory:')));
+beforeEach(() => _setDatabase(new MemoryDatabase()));
 afterEach(closeDatabase);
 
 test('normalizeHexColor et hexToInt valident et normalisent les couleurs hexadécimales', () => {
@@ -98,14 +99,14 @@ test('buildAirportEmbed respecte les limites Discord et applique la couleur et i
   assert.equal(embed.data.image.url, 'attachment://airport-depart.png');
 });
 
-test('loadAirportConfig fournit les valeurs par défaut et isole les serveurs', () => {
-  const cfg = loadAirportConfig(GUILD_ID);
+test('loadAirportConfig fournit les valeurs par défaut et isole les serveurs', async () => {
+  const cfg = await loadAirportConfig(GUILD_ID);
   assert.equal(cfg.arrivee.actif, false);
   assert.equal(cfg.depart.couleur, '#D9714E');
   assert.equal(cfg.depart.titre, 'Un membre vient de partir... 😢');
   assert.equal(cfg.arrivee.titre, "Un nouveau membre vient d'arriver ! 🎉");
 
-  saveAirportConfig(
+  await saveAirportConfig(
     {
       arrivee: { channelId: 'chan_arr', actif: true, couleur: '#112233' },
       depart: { channelId: 'chan_dep', actif: false },
@@ -113,37 +114,37 @@ test('loadAirportConfig fournit les valeurs par défaut et isole les serveurs', 
     GUILD_ID,
   );
 
-  const loaded1 = loadAirportConfig(GUILD_ID);
-  const loaded2 = loadAirportConfig('autre_serveur');
+  const loaded1 = await loadAirportConfig(GUILD_ID);
+  const loaded2 = await loadAirportConfig('autre_serveur');
   assert.equal(loaded1.arrivee.channelId, 'chan_arr');
   assert.equal(loaded1.arrivee.couleur, '#112233');
   assert.equal(loaded1.depart.channelId, 'chan_dep');
   assert.equal(loaded2.arrivee.channelId, null);
 });
 
-test('migrateAirportChannel met à jour arrivée et/ou départ lors de /clear sans créer de fausse configuration', () => {
+test('migrateAirportChannel met à jour arrivée et/ou départ lors de /clear sans créer de fausse configuration', async () => {
   // Aucune config -> n'enregistre rien inutilement
-  assert.deepEqual(migrateAirportChannel(GUILD_ID, 'chan_old', 'chan_new'), []);
-  assert.equal(getDatabase().getGuild('airport', GUILD_ID), null);
+  assert.deepEqual(await migrateAirportChannel(GUILD_ID, 'chan_old', 'chan_new'), []);
+  assert.equal(await (await getDatabase()).getGuild('airport', GUILD_ID), null);
 
-  updateAirportConfig((c) => {
+  await updateAirportConfig((c) => {
     c.arrivee.channelId = 'chan_shared';
     c.arrivee.actif = true;
     c.depart.channelId = 'chan_shared';
     c.depart.actif = true;
   }, GUILD_ID);
 
-  const migrated = migrateAirportChannel(GUILD_ID, 'chan_shared', 'chan_cloned');
+  const migrated = await migrateAirportChannel(GUILD_ID, 'chan_shared', 'chan_cloned');
   assert.deepEqual(migrated, ['arrivee', 'depart']);
 
-  const updated = loadAirportConfig(GUILD_ID);
+  const updated = await loadAirportConfig(GUILD_ID);
   assert.equal(updated.arrivee.channelId, 'chan_cloned');
   assert.equal(updated.depart.channelId, 'chan_cloned');
   assert.equal(updated.arrivee.pendingChannelName, null);
 });
 
-test('markPendingOnChannelDelete et resolvePendingOnChannelCreate gèrent séparation arrivée/départ', () => {
-  updateAirportConfig((c) => {
+test('markPendingOnChannelDelete et resolvePendingOnChannelCreate gèrent séparation arrivée/départ', async () => {
+  await updateAirportConfig((c) => {
     c.arrivee.channelId = 'chan_arr';
     c.arrivee.actif = true;
     c.arrivee.configuredBy = 'user_1';
@@ -152,10 +153,10 @@ test('markPendingOnChannelDelete et resolvePendingOnChannelCreate gèrent sépar
     c.depart.configuredBy = 'user_2';
   }, GUILD_ID);
 
-  const affected = markPendingOnChannelDelete(GUILD_ID, 'chan_arr', 'bienvenue');
+  const affected = await markPendingOnChannelDelete(GUILD_ID, 'chan_arr', 'bienvenue');
   assert.deepEqual(affected, [{ type: 'arrivee', configuredBy: 'user_1' }]);
 
-  const afterDelete = loadAirportConfig(GUILD_ID);
+  const afterDelete = await loadAirportConfig(GUILD_ID);
   assert.equal(afterDelete.arrivee.channelId, null);
   assert.equal(afterDelete.arrivee.pendingChannelName, 'bienvenue');
   assert.equal(afterDelete.arrivee.actif, false);
@@ -164,13 +165,13 @@ test('markPendingOnChannelDelete et resolvePendingOnChannelCreate gèrent sépar
   assert.equal(afterDelete.depart.actif, true);
 
   // Un salon au nom différent ne réactive pas
-  assert.deepEqual(resolvePendingOnChannelCreate(GUILD_ID, 'chan_other', 'general'), []);
+  assert.deepEqual(await resolvePendingOnChannelCreate(GUILD_ID, 'chan_other', 'general'), []);
 
   // La recréation d'un salon nommé "bienvenue" réassocie et réactive l'arrivée
-  const restored = resolvePendingOnChannelCreate(GUILD_ID, 'chan_arr_new', 'bienvenue');
+  const restored = await resolvePendingOnChannelCreate(GUILD_ID, 'chan_arr_new', 'bienvenue');
   assert.deepEqual(restored, ['arrivee']);
 
-  const afterCreate = loadAirportConfig(GUILD_ID);
+  const afterCreate = await loadAirportConfig(GUILD_ID);
   assert.equal(afterCreate.arrivee.channelId, 'chan_arr_new');
   assert.equal(afterCreate.arrivee.pendingChannelName, null);
   assert.equal(afterCreate.arrivee.actif, true);
@@ -229,7 +230,7 @@ test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envo
   assert.equal(sentPayloads.length, 0);
 
   // Salon inexistant -> log seulement, pas d'erreur
-  updateAirportConfig((c) => {
+  await updateAirportConfig((c) => {
     c.arrivee.channelId = 'chan_inexistant';
     c.arrivee.actif = true;
   }, GUILD_ID);
@@ -237,7 +238,7 @@ test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envo
   assert.equal(sentPayloads.length, 0);
 
   // Salon valide -> envoi embed + bannière avec allowedMentions vide
-  updateAirportConfig((c) => {
+  await updateAirportConfig((c) => {
     c.arrivee.channelId = 'chan_ok';
     c.arrivee.actif = true;
     c.arrivee.titre = 'Salut {user}';
@@ -257,7 +258,7 @@ test('handleMemberEvent ne fait rien si désactivé ou salon inexistant, et envo
 });
 
 test('handleChannelDelete envoie un MP (ou log sans planter si MP fermé) et handleChannelCreate confirme', async () => {
-  updateAirportConfig((c) => {
+  await updateAirportConfig((c) => {
     c.depart.channelId = 'chan_dep';
     c.depart.actif = true;
     c.depart.configuredBy = 'user_cfg';
@@ -317,5 +318,5 @@ test('handleChannelDelete envoie un MP (ou log sans planter si MP fermé) et han
     },
   });
   await handleChannelDelete(deletedChannel);
-  assert.equal(loadAirportConfig(GUILD_ID).depart.pendingChannelName, 'au-revoir');
+  assert.equal((await loadAirportConfig(GUILD_ID)).depart.pendingChannelName, 'au-revoir');
 });
