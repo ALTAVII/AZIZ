@@ -116,4 +116,4 @@ npm run lint         # ESLint
 npm run format       # Prettier
 ```
 
-Les messages de commit suivent la [norme du projet](../CONTRIBUTING.md).
+Les messages de commit suivent la [norme du projet](norme-de-commit.md).
