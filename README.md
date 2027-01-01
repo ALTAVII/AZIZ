@@ -11,7 +11,7 @@ Créé par [ALTAVII](https://github.com/ALTAVII) et [IamK7l](https://github.com/
 
 <a href="https://discord.com/oauth2/authorize?client_id=1523726627878604981&scope=bot%20applications.commands&permissions=1099812695126"><img src="https://img.shields.io/badge/Ajouter%20Aziz%20%C3%A0%20mon%20serveur-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Ajouter Aziz à mon serveur" height="40"></a>
 
-[Présentation](#présentation) · [Inviter Aziz](#inviter-aziz) · [Discussion vocale](#discussion-vocale-aziz-viens) · [Commandes](#commandes)
+[Présentation](#présentation) · [Inviter Aziz](#inviter-aziz) · [Discussion vocale](#discussion-vocale-aziz-viens) · [Commandes](#commandes) · [Licence](#licence)
 
 </div>
 
@@ -113,3 +113,9 @@ La commande `/aéroport` (réservée aux membres ayant la permission **Gérer le
 - variables disponibles : `{user}`, `{server}`, `{memberCount}` (et `{joined}` uniquement pour le départ) ; `{user}` mentionne le membre dans la description d'arrivée et affiche son pseudo partout ailleurs ;
 - aperçu (embed + bannière PNG générée) avant validation ;
 - migration transparente si le salon est vidé via `/clear`, et mise en attente + réassociation automatique si un salon configuré est supprimé puis recréé avec le même nom.
+
+## Licence
+
+© 2026-2027 [ALTAVII](https://github.com/ALTAVII) et [IamK7l](https://github.com/IamK7l). **Tous droits réservés.**
+
+Tu peux consulter ce dépôt et inviter Aziz sur ton serveur. Copier, modifier, héberger ou redistribuer le code, l'image ou le personnage est interdit sans notre accord écrit. Les détails sont dans la [licence](LICENSE).
