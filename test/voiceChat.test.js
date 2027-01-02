@@ -10,6 +10,7 @@ const {
   NoiseFilter,
   SpeakerTracker,
   OutputResampler,
+  shout,
   FRAME_BYTES,
 } = require('../src/services/voiceChat/audio');
 const { GeminiLive } = require('../src/services/voiceChat/geminiLive');
@@ -17,7 +18,14 @@ const { buildInstructions, findBrothers } = require('../src/services/voiceChat')
 const { ConversationReport, listReports, deleteOldReports } = require('../src/services/voiceChat/report');
 const { EventEmitter } = require('node:events');
 const { Ears } = require('../src/services/voiceChat/ears');
-const { WakeGate, NameSpotter, orderAfterName, isHush, isHushAndLeave } = require('../src/services/voiceChat/wakeGate');
+const {
+  WakeGate,
+  NameSpotter,
+  orderAfterName,
+  isHush,
+  isHushAndLeave,
+  isShout,
+} = require('../src/services/voiceChat/wakeGate');
 const { Phrases } = require('../src/services/voiceChat/phrases');
 const { parseVoiceRequest, wantsReport } = require('../src/events/voiceChat');
 
@@ -71,6 +79,36 @@ test('VoiceMixer finit par jouer un son plus court que la mise en tampon', () =>
   assert.equal(frame.length, FRAME_BYTES);
   assert.equal(frame.readInt16LE(0), 500);
   assert.equal(frame.readInt16LE(640), 0);
+});
+
+test('shout monte nettement le son sans jamais saturer', () => {
+  const loud = shout(Buffer.from(new Int16Array([0, 1000, -1000, 8000, 32767, -32768]).buffer));
+  const [zero, quiet, negative, normal, max, min] = [0, 2, 4, 6, 8, 10].map((offset) => loud.readInt16LE(offset));
+  assert.equal(zero, 0);
+  assert.ok(quiet > 3900 && negative === -quiet);
+  assert.ok(normal > 24_000 && normal < max);
+  assert.ok(max <= 32_000 && min >= -32_000);
+});
+
+test("isShout reconnaît la demande de crier, pas celle d'arrêter", () => {
+  for (const yes of [
+    'Aziz, crie',
+    'Aziz, crie plus fort !',
+    'Aziz, tu peux hurler ?',
+    'Crie allez le Raja, Aziz',
+    'Aziz tu cries pas assez fort, crie',
+  ])
+    assert.ok(isShout(yes), yes);
+  for (const no of [
+    'Aziz, arrête de crier',
+    'Aziz, crie pas',
+    'Aziz, ne crie plus',
+    'Aziz, pourquoi tu cries ?',
+    'Aziz, écris un poème',
+    'Aziz, parle plus fort',
+    'Aziz, crie moins fort',
+  ])
+    assert.ok(!isShout(no), no);
 });
 
 test('OutputResampler passe de 24 kHz mono à 48 kHz stéréo sans saut entre deux morceaux', () => {

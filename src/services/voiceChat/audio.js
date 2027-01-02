@@ -193,4 +193,20 @@ class OutputResampler {
   }
 }
 
-module.exports = { VoiceMixer, mixFrames, NoiseFilter, SpeakerTracker, OutputResampler, FRAME_MS, FRAME_BYTES };
+// Gemini garde presque le même volume quand il crie : sa voix est poussée ici
+const SHOUT_GAIN = 4;
+const SHOUT_PEAK = 32_000;
+
+/**
+ * Voix nettement plus forte. Les crêtes sont arrondies au lieu d'être coupées net, pour ne pas grésiller.
+ * @param {Buffer} pcm PCM 16 bits
+ */
+function shout(pcm) {
+  const out = Buffer.alloc(pcm.length - (pcm.length % 2));
+  for (let i = 0; i < out.length; i += 2) {
+    out.writeInt16LE(Math.round(SHOUT_PEAK * Math.tanh((pcm.readInt16LE(i) * SHOUT_GAIN) / SHOUT_PEAK)), i);
+  }
+  return out;
+}
+
+module.exports = { VoiceMixer, mixFrames, NoiseFilter, SpeakerTracker, OutputResampler, shout, FRAME_MS, FRAME_BYTES };

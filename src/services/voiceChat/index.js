@@ -21,14 +21,14 @@ const {
   VOICE_SEARCH,
 } = require('../../config');
 const { createLogger } = require('../../logger');
-const { VoiceMixer, mixFrames, NoiseFilter, SpeakerTracker, FRAME_MS, FRAME_BYTES } = require('./audio');
+const { VoiceMixer, mixFrames, NoiseFilter, SpeakerTracker, shout, FRAME_MS, FRAME_BYTES } = require('./audio');
 const { GeminiLive } = require('./geminiLive');
 const { ConversationReport } = require('./report');
 const { Speaker } = require('./speaker');
 const { VoiceCommands, COMMAND_TOOL, CONFIRM_TOOL, simplify } = require('./commands');
 const { Ears } = require('./ears');
 const { Phrases, PHRASE_END_MS } = require('./phrases');
-const { WakeGate, orderAfterName, isHush, isHushAndLeave, HUSH, WAKE, ONLY_WAKE } = require('./wakeGate');
+const { WakeGate, orderAfterName, isHush, isHushAndLeave, isShout, HUSH, WAKE, ONLY_WAKE } = require('./wakeGate');
 
 const log = createLogger('vocal');
 
@@ -221,7 +221,7 @@ function buildInstructions(botName, brothers = [], boss = null) {
     'Ne termine pas tes réponses par une question pour relancer la discussion.',
     `Si on te demande de chuchoter en t'appelant (« ${WAKE_WORD}, chuchote », « parle tout bas », « murmure »), chuchote pour de vrai, dès cette réponse : voix soufflée, très basse, lente et proche du micro, comme un secret. Garde ton accent, mais sans crier ni t'enflammer. Ne dis pas que tu ne peux pas, et ne te contente pas de dire « je chuchote » avec ta voix normale.`,
     `Continue à chuchoter dans toutes tes réponses suivantes, même pour un clash, jusqu'à ce qu'on te dise « ${WAKE_WORD}, parle normalement », « parle plus fort » ou « arrête de chuchoter ». Reprends alors ta voix habituelle, sans crier. Si on te demande seulement de dire une phrase en chuchotant, chuchote juste cette phrase.`,
-    `Si on te demande de crier en t'appelant (« ${WAKE_WORD}, crie », « hurle »), crie pour de vrai, dès le premier mot : voix forte, poussée, pleine d'énergie, comme au stade pour le Raja. Crie seulement cette réponse, une ou deux phrases, puis reprends ta voix habituelle. Crier met aussi fin au chuchotement.`,
+    `Si on te demande de crier en t'appelant (« ${WAKE_WORD}, crie », « hurle »), crie pour de vrai, à pleins poumons, dès le premier mot et jusqu'au dernier : tu hurles comme au stade quand le Raja marque à la dernière minute, gorge ouverte, voix qui monte et qui casse, voyelles étirées (« ALLEEEEZ ! »). Parler juste un peu plus fort ne suffit pas, et si on te dit que ce n'est pas assez fort, hurle encore plus. Crie seulement cette réponse, une ou deux phrases, puis reprends ta voix habituelle. Crier met aussi fin au chuchotement.`,
     "Quand tu chuchotes, cries ou rigoles, fais-le directement, sans l'annoncer : jamais « chut », « je chuchote », « je crie » ou « je rigole » avant.",
     "Tu ne peux pas mettre de musique pendant que tu discutes. Si on te le demande, dis de te faire partir, puis d'écrire « slash musique » dans un salon écrit : tu reviendras en mettre.",
     ...(VOICE_SEARCH ? [searchRule()] : []),
@@ -268,7 +268,7 @@ class VoiceChatSession {
     /** @type {{ userId: string, endMs: number } | null} Seule personne transmise à Gemini en ce moment */
     this.listening = null;
     this.replyDueUntil = 0;
-    /** @type {{ userId: string, at: number, sentAt: number, before: string, text: string, phrase: number } | null} Personne à qui il répond, et sa phrase */
+    /** @type {{ userId: string, at: number, sentAt: number, before: string, text: string, phrase: number, answered?: boolean } | null} Personne à qui il répond, et sa phrase */
     this.caller = null;
     /** @type {{ userId: string, at: number } | null} Dernière personne à l'avoir fait taire */
     this.hushed = null;
@@ -297,9 +297,12 @@ class VoiceChatSession {
     this.gate = new WakeGate({
       onAudio: (pcm) => {
         if (this.leaving) this.leaving.spoke = true;
-        this.speaker.write(pcm);
+        this.speaker.write(this.#mustShout() ? shout(pcm) : pcm);
       },
-      onEnd: () => this.speaker.endTurn(),
+      onEnd: () => {
+        this.speaker.endTurn();
+        if (this.caller) this.caller.answered = true;
+      },
       onCut: () => {
         this.speaker.stop();
         this.report?.replyCut();
@@ -462,6 +465,12 @@ class VoiceChatSession {
     } else {
       this.queue.push(call);
     }
+  }
+
+  /** On vient de lui demander de crier : vaut pour cette réponse seulement. */
+  #mustShout() {
+    const { caller } = this;
+    return Boolean(caller && !caller.answered && !this.leaving && isShout(`${caller.before} ${caller.text}`));
   }
 
   #updateCaller(text, now) {

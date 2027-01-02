@@ -65,6 +65,13 @@ function orderAfterName(sentence) {
 /** Lui dit-on de se taire dans cette phrase ? */
 const isHush = (sentence) => HUSH.test(orderAfterName(sentence) ?? '') || HUSH_BEFORE.test(sentence);
 
+// « Aziz, crie », « tu peux hurler ? », mais pas « arrête de crier », « crie pas » ni « pourquoi tu cries »
+const SHOUT =
+  /(?<!\p{L})(?<!(?:je|tu|il|elle|on|qui|ne|n'|pas|sans|arr[êe]te[rsz]?|stop) (?:de |d')?)(?:crie[rsz]?|hurle[rsz]?|gueuler)(?!\p{L})(?! (?:pas|plus(?! fort)|moins)(?!\p{L}))/iu;
+
+/** Lui demande-t-on de crier dans cette phrase ? */
+const isShout = (sentence) => SHOUT.test(sentence);
+
 // « Aziz, ferme ta gueule et casse-toi » : il doit partir, pas seulement se taire
 const HUSH_AND_LEAVE =
   /^(?:[^\p{L}]|et|puis)*(casse[- ]toi|barre[- ]toi|tire[- ]toi|d[ée]gage|pars|va[- ]t['’ ]?en|quitte)(?!\p{L})/iu;
@@ -279,6 +286,7 @@ module.exports = {
   orderAfterName,
   isHush,
   isHushAndLeave,
+  isShout,
   HUSH,
   WAKE,
   ONLY_WAKE,
