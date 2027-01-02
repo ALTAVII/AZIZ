@@ -2,6 +2,7 @@ const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
 const music = require('../src/services/music');
+const { parsePlaylist, readAudio } = require('../src/services/music/stream');
 const { buildPanel } = require('../src/services/music/panel');
 const { MusicError, cleanTitle, parseLink, parseSpotifyPage, rankTracks } = require('../src/services/music/search');
 
@@ -87,6 +88,26 @@ test('le panneau respecte les limites de Discord, vide ou plein', () => {
   assert.ok(embed.title.length <= 256);
   for (const { value } of embed.fields) assert.ok(value.length <= 1024);
   assert.ok(ids(buildPanel(session)).every(([, disabled]) => !disabled));
+});
+
+test("readAudio lit l'en-tête puis les parties, et redemande une adresse expirée", async (t) => {
+  const playlist =
+    '#EXTM3U\r\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:10,\na.m4s?k=1\n#EXTINF:10,\nb.m4s?k=1\n#EXT-X-ENDLIST';
+  assert.deepEqual(parsePlaylist(playlist, 'https://x.y/z/p.m3u8'), [
+    'https://x.y/z/init.mp4',
+    'https://x.y/z/a.m4s?k=1',
+    'https://x.y/z/b.m4s?k=1',
+  ]);
+
+  let asked = 0;
+  t.mock.method(global, 'fetch', async (url) => {
+    if (url.includes('.m3u8')) return new Response(playlist.replaceAll('k=1', `k=${asked}`));
+    if (url.endsWith('b.m4s?k=1')) return new Response('', { status: 403 });
+    return new Response(url.split('/').pop());
+  });
+  const parts = [];
+  for await (const part of readAudio(async () => `https://x.y/z/p.m3u8?n=${++asked}`)) parts.push(String(part));
+  assert.deepEqual(parts, ['init.mp4', 'a.m4s?k=1', 'b.m4s?k=2']);
 });
 
 /** État vocal d'un serveur sans session de musique. */

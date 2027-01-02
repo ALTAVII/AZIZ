@@ -1,14 +1,13 @@
 // ============================================================
 // music — Musique en vocal (/musique)
 //
-//   demande → morceau SoundCloud → ffmpeg → Opus → salon vocal
+//   demande → morceau SoundCloud → ffmpeg (stream.js) → Opus → salon vocal
 //
 // Une seule session par serveur, jamais en même temps qu'une discussion (« @Aziz viens ») :
 // en musique, le bot est en casque serveur et n'écoute personne. Discord garde ce casque après
 // le départ du bot : il faut l'enlever AVANT de quitter le salon, c'est impossible ensuite.
 // ============================================================
 
-const { spawn } = require('child_process');
 const {
   AudioPlayerStatus,
   NoSubscriberBehavior,
@@ -19,9 +18,9 @@ const {
   entersState,
   joinVoiceChannel,
 } = require('@discordjs/voice');
-const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path;
 const { createLogger } = require('../../logger');
 const { findTrack, getStreamUrl } = require('./search');
+const { openStream } = require('./stream');
 
 const log = createLogger('musique');
 
@@ -47,26 +46,6 @@ async function setServerDeaf(guild, deaf) {
   }
 }
 
-/** Convertit le flux en Opus. Les arguments sont passés sans shell. */
-function startFfmpeg(url) {
-  const args = ['-hide_banner', '-loglevel', 'error', '-i', url, '-vn', '-c:a', 'libopus', '-b:a', '96k'];
-  args.push('-ar', '48000', '-ac', '2', '-f', 'opus', 'pipe:1');
-  const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  child.on('error', (err) => {
-    log.error('ffmpeg ne démarre pas :', err);
-    child.stdout.destroy();
-  });
-  // Les adresses des flux sont signées : pas dans les logs
-  child.stderr.on('data', (data) =>
-    log.debug(
-      `ffmpeg : ${String(data)
-        .replace(/https?:\S+/g, '<flux>')
-        .trim()}`,
-    ),
-  );
-  return child;
-}
-
 /** Prévient `panel` (voir panel.js) : 'changed', 'unavailable' (la demande), 'stopped' (la raison). */
 class MusicSession {
   /**
@@ -85,7 +64,7 @@ class MusicSession {
     this.deafened = false;
     this.skipped = false;
     this.loading = false;
-    this.ffmpeg = null;
+    this.stream = null;
     this.idleTimer = null;
     this.player = createAudioPlayer({
       behaviors: { maxMissedFrames: MAX_MISSED_FRAMES, noSubscriber: NoSubscriberBehavior.Pause },
@@ -160,7 +139,7 @@ class MusicSession {
 
   async #playNext() {
     if (this.stopped || this.loading) return;
-    this.#killFfmpeg();
+    this.#closeStream();
     this.current = null;
     clearTimeout(this.idleTimer);
     this.loading = true;
@@ -188,11 +167,16 @@ class MusicSession {
     try {
       const track = await findTrack(request);
       if (!track) return false;
-      const url = await getStreamUrl(track);
+      // Une adresse refusée est signalée tout de suite ; la première sert au téléchargement
+      let url = await getStreamUrl(track);
       if (this.stopped) return false;
-      this.ffmpeg = startFfmpeg(url);
+      this.stream = openStream(async () => {
+        const current = url ?? (await getStreamUrl(track));
+        url = null;
+        return current;
+      });
       this.current = { request, track };
-      this.player.play(createAudioResource(this.ffmpeg.stdout, { inputType: StreamType.OggOpus }));
+      this.player.play(createAudioResource(this.stream.output, { inputType: StreamType.OggOpus }));
       this.panel.handle('changed');
       return true;
     } catch (err) {
@@ -201,9 +185,9 @@ class MusicSession {
     }
   }
 
-  #killFfmpeg() {
-    this.ffmpeg?.kill();
-    this.ffmpeg = null;
+  #closeStream() {
+    this.stream?.stop();
+    this.stream = null;
   }
 
   async #handleDisconnect() {
@@ -227,7 +211,7 @@ class MusicSession {
     this.queue = [];
     this.current = null;
     this.player.stop(true);
-    this.#killFfmpeg();
+    this.#closeStream();
     this.panel.handle('stopped', reason);
 
     // La session reste enregistrée jusqu'au départ : rien d'autre ne peut prendre le vocal entre-temps
