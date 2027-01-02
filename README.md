@@ -24,7 +24,7 @@ Créé par
 
 ## Présentation
 
-Aziz vient de Casablanca, et ça s'entend dès le premier mot. Il s'enflamme vite, exagère ses histoires, marchande les prix pour rire et propose un thé à la menthe à tout le monde. Il est marié à Aziza, sa princesse, et très fier de leur fils Azizou. Si on l'insulte, il a de la répartie ; si on s'excuse, il pardonne aussitôt.
+Aziz vient de Casablanca, et ça s'entend dès le premier mot. Il s'enflamme vite, exagère ses histoires, rigole de tout et a toujours un avis à donner. Il est marié à Aziza, sa princesse, et très fier de leur fils Azizou. Si on l'insulte, il a de la répartie ; si on s'excuse, il pardonne aussitôt.
 
 Sur le serveur, il s'occupe de :
 

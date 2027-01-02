@@ -656,6 +656,16 @@ test('les consignes prévoient de chuchoter, de crier, de rigoler et de reprendr
   assert.doesNotMatch(rules, /king nawfel/i);
 });
 
+test("les sujets d'Aziz changent d'une discussion à l'autre, sans doublon", () => {
+  const topics = () =>
+    buildInstructions('Aziz')
+      .match(/Tes sujets du jour.*? : (.*?)\. Chaque sujet/)[1]
+      .split(' ; ');
+  const talks = Array.from({ length: 20 }, topics);
+  for (const talk of talks) assert.equal(new Set(talk).size, 6);
+  assert.ok(new Set(talks.map(String)).size > 1);
+});
+
 test('orderAfterName donne la suite du dernier appel', () => {
   assert.equal(orderAfterName('oh là là'), null);
   assert.equal(orderAfterName('Aziz, Aziz, tais-toi'), ', tais-toi');
