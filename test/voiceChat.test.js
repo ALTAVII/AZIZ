@@ -647,10 +647,12 @@ test('le patron est présenté dans les consignes, seulement sur son serveur', (
   assert.doesNotMatch(buildInstructions('Aziz'), /Ton patron/);
 });
 
-test('les consignes prévoient de chuchoter, puis de reprendre sa voix', () => {
+test('les consignes prévoient de chuchoter, de crier, de rigoler et de reprendre sa voix', () => {
   const rules = buildInstructions('Aziz');
   assert.match(rules, /chuchote pour de vrai/);
   assert.match(rules, /parle normalement/);
+  assert.match(rules, /crie pour de vrai/);
+  assert.match(rules, /rigole pour de vrai, avec ta voix, sans qu'on te le demande/);
   assert.doesNotMatch(rules, /king nawfel/i);
 });
 
