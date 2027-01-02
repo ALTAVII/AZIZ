@@ -102,6 +102,10 @@ Les configurations des serveurs (`/aéroport`, rôles-réactions, salon de logs)
 - **Base inaccessible** : le bot refuse de démarrer et affiche la raison. Si elle coupe ensuite, les commandes concernées échouent sans arrêter le bot, puis remarchent quand elle revient.
 - **Tests avec une vraie base** : `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_NAME`, `TEST_DB_USER` et `TEST_DB_PASSWORD`. Ils effacent les tables du bot : ne jamais y mettre la base utilisée par le bot.
 
+## Annonces des nouveautés
+
+Au démarrage, la dernière version du `CHANGELOG.md` est annoncée une seule fois dans le salon `LOG_CHANNEL_ID`. Sans ce réglage, c'est le salon enregistré dans la base par `scripts/setup-log-channel.js`.
+
 ## Scripts de maintenance
 
 | Commande                                        | Rôle                                                         |

@@ -39,6 +39,9 @@ module.exports = {
   // Rôle donnant accès aux commandes d'administration
   ADMIN_ROLE_ID: process.env.ADMIN_ROLE_ID || '1523716970376200223',
 
+  // Salon des annonces de nouveautés ; sans lui, celui enregistré dans la base (scripts/setup-log-channel.js)
+  LOG_CHANNEL_ID: process.env.LOG_CHANNEL_ID?.trim(),
+
   // Base MySQL / MariaDB des configurations de serveurs
   DATABASE: {
     host: process.env.DB_HOST,
