@@ -1,6 +1,6 @@
 const { Events, MessageFlags } = require('discord.js');
 const { canUse, denyMessage } = require('../utils/permissions');
-const { collectButtonHandlers } = require('../commands');
+const { collectHandlers } = require('../commands');
 const { createLogger } = require('../logger');
 
 const log = createLogger('interaction');
@@ -21,12 +21,12 @@ async function replyWithError(interaction) {
 
 /**
  * Boutons : customId = "<action>-<type>-<userId>". Seule la personne qui a lancé
- * la commande peut cliquer ; l'action est routée vers le gestionnaire déclaré par la commande.
+ * la commande peut cliquer, sauf si <userId> vaut « all » ; l'action est routée vers le gestionnaire déclaré par la commande.
  */
 async function handleButton(interaction, buttonHandlers) {
   const [action, type, userId] = interaction.customId.split('-');
 
-  if (interaction.user.id !== userId) {
+  if (userId !== 'all' && interaction.user.id !== userId) {
     return interaction.reply({
       content: '❌ Seule la personne ayant lancé la commande peut interagir.',
       flags: MessageFlags.Ephemeral,
@@ -35,6 +35,12 @@ async function handleButton(interaction, buttonHandlers) {
 
   // Les actions inconnues (ex: "stillplaying", géré par un collecteur) sont ignorées ici
   await buttonHandlers.get(action)?.(interaction, type);
+}
+
+/** Menus et fenêtres de saisie. Ceux qui sont gérés par un collecteur (/aéroport) n'ont pas de gestionnaire ici. */
+async function handleForm(interaction, formHandlers) {
+  const [action, type] = interaction.customId.split('-');
+  await formHandlers.get(action)?.(interaction, type);
 }
 
 async function handleCommand(interaction) {
@@ -52,7 +58,8 @@ async function handleCommand(interaction) {
  * @param {import('discord.js').Client} client
  */
 function createInteractionHandler(client) {
-  const buttonHandlers = collectButtonHandlers(client.commands);
+  const buttonHandlers = collectHandlers(client.commands);
+  const formHandlers = collectHandlers(client.commands, 'forms');
 
   return async function onInteractionCreate(interaction) {
     try {
@@ -60,6 +67,10 @@ function createInteractionHandler(client) {
         await handleButton(interaction, buttonHandlers);
       } else if (interaction.isChatInputCommand()) {
         await handleCommand(interaction);
+      } else if (interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
+        await handleForm(interaction, formHandlers);
+      } else if (interaction.isAutocomplete()) {
+        await client.commands.get(interaction.commandName)?.autocomplete?.(interaction);
       }
     } catch (err) {
       log.error(`Erreur non gérée (${interaction.commandName ?? interaction.customId}) :`, err);

@@ -59,7 +59,7 @@ async function join(message) {
   if (playing) {
     return reply(
       message,
-      `🎵 Je joue de la musique dans <#${playing.channelId}>, je n'entends personne. Arrête-la avec \`/musique stop\` pour discuter.`,
+      `🎵 Je joue de la musique dans <#${playing.channelId}>, je n'entends personne. Arrête-la avec le bouton ⏹️ pour discuter.`,
     );
   }
 
@@ -101,7 +101,7 @@ async function leave(message) {
     return reply(
       message,
       music.getSession(message.guildId)
-        ? '🎵 Je joue de la musique : arrête-moi avec `/musique stop`.'
+        ? '🎵 Je joue de la musique : arrête-moi avec le bouton ⏹️ du message de musique.'
         : '❌ Je ne suis pas en vocal.',
     );
   }

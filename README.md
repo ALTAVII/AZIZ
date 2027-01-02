@@ -29,7 +29,7 @@ Aziz vient de Casablanca, et ça s'entend dès le premier mot. Il s'enflamme vit
 Sur le serveur, il s'occupe de :
 
 - 🎙️ **Discuter en vocal** : écris `@Aziz viens` et parle-lui. Il répond, cherche sur Google et exécute des commandes à la voix.
-- 🎵 **Mettre de la musique** : `/musique jouer` avec un titre, un lien Spotify ou SoundCloud.
+- 🎵 **Mettre de la musique** : `/musique`, puis choisis un titre ou colle un lien Spotify ou SoundCloud.
 - 🛡️ **Modérer** : bannir, expulser, exclure temporairement, avertir ou vider un salon.
 - ✈️ **Accueillir** : messages d'arrivée et de départ avec une bannière générée pour chaque membre.
 - 🎭 **Distribuer les rôles** : panneaux de rôles-réactions.
@@ -63,11 +63,11 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 
 ## Musique (`/musique`)
 
-Depuis un salon vocal, `/musique jouer` avec un titre, ou un lien Spotify ou SoundCloud (morceau, album, playlist). La file contient 100 morceaux au maximum, et on ne lit que les 100 premiers titres environ d'une playlist Spotify.
+Depuis un salon vocal, `/musique` : Aziz arrive et envoie un message avec le morceau en cours, la suite et des boutons (choisir une musique, pause, passer, mélanger, stop). On écrit un titre et on choisit parmi 5 versions, ou on colle un lien Spotify ou SoundCloud (morceau, album, playlist). `/musique titre:` lance un morceau directement, avec des suggestions pendant la saisie. Seules les personnes dans le vocal avec lui peuvent cliquer. La file contient 100 morceaux au maximum, et on ne lit que les 100 premiers titres environ d'une playlist Spotify.
 
 - **Pas de discussion en musique** : Aziz se met en casque serveur et n'entend personne. Il l'enlève en partant. Musique et `@Aziz viens` ne marchent pas en même temps.
 - **D'où vient le son** : Spotify ne fournit pas l'audio. Aziz y lit le titre et cherche le morceau sur SoundCloud. Les versions officielles protégées sont écartées : il joue alors la version la plus proche, parfois mise en ligne par un fan ou remixée.
-- **Départ** : avec `/musique stop`, quand le salon est vide, ou après 3 minutes sans morceau.
+- **Départ** : avec le bouton ⏹️, quand le salon est vide, ou après 3 minutes sans morceau.
 
 ## Commandes
 
@@ -118,13 +118,13 @@ Depuis un salon vocal, `/musique jouer` avec un titre, ou un lien Spotify ou Sou
 
 ### Fun
 
-| Commande   | Options                                                               | Accès | Rôle                                                                  |
-| ---------- | --------------------------------------------------------------------- | ----- | --------------------------------------------------------------------- |
-| `/jouer`   | —                                                                     | 👤    | Affiche dans le statut du bot qu'on joue (Valorant ou LoL), DM inclus |
-| `/stop`    | —                                                                     | 👤    | Réinitialise le statut du bot, DM inclus                              |
-| `/musique` | `jouer` (`recherche`), `pause`, `reprendre`, `passer`, `file`, `stop` | 👤    | Joue de la musique en vocal                                           |
-| `/mute`    | `utilisateur`                                                         | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
-| `/sourd`   | `utilisateur`                                                         | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
+| Commande   | Options           | Accès | Rôle                                                                  |
+| ---------- | ----------------- | ----- | --------------------------------------------------------------------- |
+| `/jouer`   | —                 | 👤    | Affiche dans le statut du bot qu'on joue (Valorant ou LoL), DM inclus |
+| `/stop`    | —                 | 👤    | Réinitialise le statut du bot, DM inclus                              |
+| `/musique` | `titre` (option.) | 👤    | Joue de la musique en vocal                                           |
+| `/mute`    | `utilisateur`     | 🔒    | Rend un membre muet en vocal pendant 1 minute                         |
+| `/sourd`   | `utilisateur`     | 🔒    | Rend un membre sourd en vocal pendant 1 minute                        |
 
 ## Système `/aéroport` (Arrivée / Départ)
 

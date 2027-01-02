@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
-const { loadCommands, collectButtonHandlers } = require('../src/commands');
+const { loadCommands, collectHandlers } = require('../src/commands');
 const { buildPayloads } = require('../src/services/deployCommands');
 
 const commands = loadCommands();
@@ -64,9 +64,9 @@ test('seules /jouer et /stop sont accessibles en DM, les autres sont limitées a
   }
 });
 
-test('les boutons clear / help / perso / playgame sont routés vers un gestionnaire', () => {
-  const handlers = collectButtonHandlers(commands);
+test('les boutons clear / help / musique / perso / playgame sont routés vers un gestionnaire', () => {
+  const handlers = collectHandlers(commands);
 
-  assert.deepEqual([...handlers.keys()].sort(), ['clear', 'help', 'perso', 'playgame']);
+  assert.deepEqual([...handlers.keys()].sort(), ['clear', 'help', 'musique', 'perso', 'playgame']);
   for (const handler of handlers.values()) assert.equal(typeof handler, 'function');
 });

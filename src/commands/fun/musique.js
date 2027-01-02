@@ -1,43 +1,33 @@
-const { ChannelType, MessageFlags, SlashCommandBuilder, escapeMarkdown } = require('discord.js');
+const {
+  ActionRowBuilder,
+  ChannelType,
+  MessageFlags,
+  ModalBuilder,
+  SlashCommandBuilder,
+  StringSelectMenuBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+} = require('discord.js');
 const music = require('../../services/music');
-const { MusicError, resolveInput } = require('../../services/music/search');
+const { Panel, buildPanel, formatDuration, requestLabel, shorten } = require('../../services/music/panel');
+const { MusicError, getTrack, isLink, resolveLink, searchTracks } = require('../../services/music/search');
 const voiceChat = require('../../services/voiceChat');
 const { createLogger } = require('../../logger');
 
 const log = createLogger('musique');
 
-const QUEUE_SHOWN = 10;
-const TITLE_LIMIT = 80;
-const NO_PINGS = { parse: [] };
-
-/** Titre affichable : raccourci et sans mise en forme Discord. */
-function label({ title, artist }) {
-  const text = artist ? `${title} — ${artist}` : title;
-  return escapeMarkdown(text.length > TITLE_LIMIT ? `${text.slice(0, TITLE_LIMIT - 1)}…` : text);
-}
-
-const trackLabel = (track) => `**${label({ title: track.title, artist: track.user?.username })}**`;
-
-function duration(ms) {
-  const seconds = Math.round(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
+const CHOICES = 5;
+const SUGGESTIONS = 10;
+const MIN_SUGGEST_LENGTH = 3;
+const MAX_INPUT = 300;
+// Une suggestion choisie pendant la saisie est envoyée sous cette forme : « morceau:<ID SoundCloud> »
+const PICKED = /^morceau:(\d+)$/;
+const GONE = '❌ Je ne suis plus en vocal. Écris `/musique` pour me faire revenir.';
+const NOT_FOUND = '❌ Je n’ai trouvé aucune version jouable sur SoundCloud. Essaie avec le titre et l’artiste.';
 
 const refuse = (interaction, content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-
-/** Prévient dans le salon écrit où la musique a été lancée. */
-function createNotifier(channel) {
-  return (event, track, request) => {
-    const content = {
-      playing: () => `▶️ ${trackLabel(track)} (${duration(track.duration)})\n<${track.permalink_url}>`,
-      unavailable: () => `⏭️ Je n'ai pas pu jouer **${label(request)}**, désolé.`,
-      idle: () => '👋 Plus de musique dans la file, je quitte le vocal.',
-    }[event]();
-    channel
-      ?.send({ content, allowedMentions: NO_PINGS })
-      .catch((err) => log.debug(`Message impossible : ${err.message}`));
-  };
-}
+const edit = (interaction, content) =>
+  interaction.editReply({ content, components: [], allowedMentions: { parse: [] } });
 
 /** @returns {string | null} ce qui empêche de lancer de la musique dans ce salon */
 function joinProblem(interaction, channel) {
@@ -57,105 +47,187 @@ function joinProblem(interaction, channel) {
   return null;
 }
 
-async function play(interaction) {
+/** @returns {string | null} ce qui empêche cette personne de contrôler la musique */
+function controlProblem(interaction, session) {
+  if (!session || session.stopped) return GONE;
+  if (interaction.member.voice?.channelId !== session.channelId) {
+    return `❌ Il faut être avec moi dans <#${session.channelId}>.`;
+  }
+  return null;
+}
+
+/** Message à afficher quand une recherche échoue. */
+function searchError(err) {
+  if (err instanceof MusicError) return `❌ ${err.message}`;
+  log.error('Recherche impossible :', err);
+  return "❌ La recherche n'a pas marché. Réessaie dans un moment.";
+}
+
+const toRequest = (track) => ({ title: track.title, artist: track.user?.username, track });
+
+/** Morceaux demandés avec `/musique titre:…` : suggestion choisie, lien, ou meilleur résultat. */
+async function findRequests(input) {
+  const picked = input.match(PICKED)?.[1];
+  if (picked) return { name: null, requests: [toRequest(await getTrack(picked))] };
+  if (isLink(input)) return resolveLink(input);
+  const [best] = await searchTracks(input, 1);
+  if (!best) throw new MusicError(NOT_FOUND.slice(2));
+  return { name: null, requests: [toRequest(best)] };
+}
+
+/** Ajoute à la file au nom de la personne. @returns {string} le résultat, à afficher */
+function addRequests(session, { name, requests }, userId) {
+  const added = session.add(requests.map((request) => ({ ...request, requestedBy: userId })));
+  if (!added) return `❌ La file est pleine (${music.MAX_QUEUE} morceaux).`;
+  if (requests.length === 1) return `🎵 Ajouté : **${requestLabel(requests[0])}**`;
+  const cut = added < requests.length ? ` La file est limitée à ${music.MAX_QUEUE} morceaux.` : '';
+  return `🎵 Ajouté : **${requestLabel({ title: name ?? 'Playlist' })}** (${added} morceaux).${cut}`;
+}
+
+async function execute(interaction) {
   const channel = interaction.member.voice?.channel;
   const problem = joinProblem(interaction, channel);
   if (problem) return refuse(interaction, problem);
 
-  await interaction.deferReply();
-  const edit = (content) => interaction.editReply({ content, allowedMentions: NO_PINGS });
+  const input = interaction.options.getString('titre')?.trim();
+  // Le panneau est déjà affiché : pas besoin d'un deuxième message public pour un ajout
+  const isAddition = Boolean(input && music.getSession(interaction.guildId));
+  await interaction.deferReply(isAddition ? { flags: MessageFlags.Ephemeral } : {});
 
-  let found;
-  try {
-    found = await resolveInput(interaction.options.getString('recherche', true));
-  } catch (err) {
-    if (err instanceof MusicError) return edit(`❌ ${err.message}`);
-    log.error('Recherche impossible :', err);
-    return edit("❌ La recherche n'a pas marché. Réessaie dans un moment.");
+  let found = null;
+  if (input) {
+    try {
+      found = await findRequests(input);
+    } catch (err) {
+      return edit(interaction, searchError(err));
+    }
+    // La recherche a pris du temps : la situation a pu changer
+    const problemNow = joinProblem(interaction, channel);
+    if (problemNow) return edit(interaction, problemNow);
   }
 
-  // La recherche a pris du temps : la situation a pu changer
-  const problemNow = joinProblem(interaction, channel);
-  if (problemNow) return edit(problemNow);
-
   let session = music.getSession(interaction.guildId);
-  let warning = '';
   if (!session) {
     try {
-      const started = await music.startSession(channel, createNotifier(interaction.channel));
-      session = started.session;
-      if (!started.deafened) {
-        warning = "\n⚠️ Je n'ai pas pu me mettre en casque serveur : donne-moi « Mettre en sourdine des membres ».";
-      }
+      session = await music.startSession(channel, new Panel());
     } catch (err) {
       log.error('Impossible de rejoindre le vocal :', err);
-      return edit("❌ Je n'ai pas réussi à rejoindre le vocal. Réessaie dans un moment.");
+      return edit(interaction, "❌ Je n'ai pas réussi à rejoindre le vocal. Réessaie dans un moment.");
     }
   }
 
-  const added = session.add(found.requests);
-  if (!added) return edit(`❌ La file est pleine (${music.MAX_QUEUE} morceaux).`);
-  const what =
-    found.requests.length === 1
-      ? trackLabel(found.requests[0].track)
-      : `**${label({ title: found.name ?? 'Playlist' })}** (${added} morceaux)`;
-  const cut = added < found.requests.length ? `\nLa file est limitée à ${music.MAX_QUEUE} morceaux.` : '';
-  return edit(`🎵 Ajouté : ${what}${cut}${warning}`);
+  const result = found && addRequests(session, found, interaction.user.id);
+  if (isAddition) return edit(interaction, result);
+  return session.panel.attach(await interaction.editReply(buildPanel(session)));
 }
 
-const ACTIONS = {
-  pause: (session) => (session.pause() ? '⏸️ Musique en pause.' : '❌ Rien à mettre en pause.'),
-  reprendre: (session) => (session.resume() ? '▶️ La musique reprend.' : "❌ La musique n'est pas en pause."),
-  passer: (session) => (session.skip() ? '⏭️ Morceau passé.' : '❌ Rien à passer.'),
-  stop: async (session) => {
-    await session.stop();
-    return '⏹️ Musique arrêtée, à plus !';
-  },
-};
-
-function showQueue(interaction, session) {
-  const now = session.current;
-  const lines = [now ? `${session.isPaused ? '⏸️' : '▶️'} ${trackLabel(now.track)}` : '▶️ Rien en ce moment'];
-  session.queue.slice(0, QUEUE_SHOWN).forEach((request, i) => lines.push(`${i + 1}. ${label(request)}`));
-  if (session.queue.length > QUEUE_SHOWN) lines.push(`… et ${session.queue.length - QUEUE_SHOWN} de plus`);
-  return interaction.reply({ content: lines.join('\n'), flags: MessageFlags.Ephemeral });
+/** Suggestions pendant la saisie du titre. Discord n'attend que 3 s et ignore les réponses tardives. */
+async function autocomplete(interaction) {
+  const input = interaction.options.getFocused().trim();
+  let choices = [];
+  if (input.length >= MIN_SUGGEST_LENGTH && !/^https?:/i.test(input)) {
+    try {
+      const tracks = await searchTracks(input, SUGGESTIONS);
+      choices = tracks.map((track) => {
+        const end = ` — ${shorten(track.user?.username ?? '?', 25)} (${formatDuration(track.duration)})`;
+        return { name: shorten(track.title, 100 - end.length) + end, value: `morceau:${track.id}` };
+      });
+    } catch (err) {
+      log.debug(`Suggestions impossibles : ${err.message}`);
+    }
+  }
+  await interaction.respond(choices).catch((err) => log.debug(`Suggestions refusées : ${err.message}`));
 }
 
-// /musique — Joue de la musique en vocal (Spotify, SoundCloud ou un titre)
+const searchModal = () =>
+  new ModalBuilder()
+    .setCustomId('musique-recherche-all')
+    .setTitle('Choisir une musique')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('titre')
+          .setLabel('Titre, ou lien Spotify / SoundCloud')
+          .setPlaceholder('PNL Au DD')
+          .setStyle(TextInputStyle.Short)
+          .setMaxLength(MAX_INPUT)
+          .setRequired(true),
+      ),
+    );
+
+const choiceMenu = (tracks) =>
+  new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId('musique-choix-all')
+      .setPlaceholder('Choisis la bonne version')
+      .addOptions(
+        tracks.map((track) => ({
+          label: shorten(track.title, 100),
+          description: shorten(`${track.user?.username ?? '?'} · ${formatDuration(track.duration)}`, 100),
+          value: String(track.id),
+        })),
+      ),
+  );
+
+/** Boutons du panneau. */
+async function onButton(interaction, action) {
+  const session = music.getSession(interaction.guildId);
+  const problem = controlProblem(interaction, session);
+  if (problem) return refuse(interaction, problem);
+  if (action === 'choisir') return interaction.showModal(searchModal());
+
+  await interaction.deferUpdate();
+  if (action === 'pause') session.togglePause();
+  else if (action === 'passer') session.skip();
+  else if (action === 'melanger') session.shuffle();
+  else if (action === 'stop') await session.stop();
+}
+
+/** Titre écrit dans la fenêtre : un lien est ajouté directement, sinon on propose plusieurs versions. */
+async function onSearch(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const input = interaction.fields.getTextInputValue('titre').trim();
+  try {
+    if (!isLink(input)) {
+      const tracks = await searchTracks(input, CHOICES);
+      if (!tracks.length) return edit(interaction, NOT_FOUND);
+      return interaction.editReply({ content: '🔎 Laquelle ?', components: [choiceMenu(tracks)] });
+    }
+    const found = await resolveLink(input);
+    const session = music.getSession(interaction.guildId);
+    return edit(interaction, controlProblem(interaction, session) ?? addRequests(session, found, interaction.user.id));
+  } catch (err) {
+    return edit(interaction, searchError(err));
+  }
+}
+
+async function onChoice(interaction) {
+  await interaction.deferUpdate();
+  try {
+    const track = await getTrack(interaction.values[0]);
+    const session = music.getSession(interaction.guildId);
+    const problem = controlProblem(interaction, session);
+    if (problem) return edit(interaction, problem);
+    return edit(interaction, addRequests(session, { requests: [toRequest(track)] }, interaction.user.id));
+  } catch (err) {
+    return edit(interaction, searchError(err));
+  }
+}
+
+// /musique — Aziz rejoint le vocal et envoie un panneau pour choisir la musique
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('musique')
-    .setDescription('Joue de la musique dans ton salon vocal')
-    .addSubcommand((sub) =>
-      sub
-        .setName('jouer')
-        .setDescription('Joue un morceau, ou l’ajoute à la file')
-        .addStringOption((option) =>
-          option
-            .setName('recherche')
-            .setDescription('Un titre, ou un lien Spotify ou SoundCloud (morceau, album, playlist)')
-            .setMaxLength(300)
-            .setRequired(true),
-        ),
-    )
-    .addSubcommand((sub) => sub.setName('pause').setDescription('Met la musique en pause'))
-    .addSubcommand((sub) => sub.setName('reprendre').setDescription('Reprend la musique'))
-    .addSubcommand((sub) => sub.setName('passer').setDescription('Passe au morceau suivant'))
-    .addSubcommand((sub) => sub.setName('file').setDescription('Affiche les prochains morceaux'))
-    .addSubcommand((sub) => sub.setName('stop').setDescription('Arrête la musique et fait partir Aziz')),
-
-  async execute(interaction) {
-    const action = interaction.options.getSubcommand();
-    if (action === 'jouer') return play(interaction);
-
-    const session = music.getSession(interaction.guildId);
-    if (!session || session.stopped) return refuse(interaction, '❌ Je ne joue pas de musique en ce moment.');
-    if (action === 'file') return showQueue(interaction, session);
-    if (interaction.member.voice?.channelId !== session.channelId) {
-      return refuse(interaction, `❌ Il faut être avec moi dans <#${session.channelId}>.`);
-    }
-    // Quitter le vocal demande un aller-retour avec Discord : on répond d'abord
-    await interaction.deferReply();
-    return interaction.editReply({ content: await ACTIONS[action](session) });
-  },
+    .setDescription('Fait venir Aziz dans ton vocal pour écouter de la musique')
+    .addStringOption((option) =>
+      option
+        .setName('titre')
+        .setDescription('Facultatif : un titre, ou un lien Spotify ou SoundCloud')
+        .setMaxLength(MAX_INPUT)
+        .setAutocomplete(true),
+    ),
+  execute,
+  autocomplete,
+  buttons: { musique: onButton },
+  forms: { musique: (interaction, type) => (type === 'recherche' ? onSearch(interaction) : onChoice(interaction)) },
 };

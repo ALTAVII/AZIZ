@@ -212,46 +212,56 @@ function scoreTrack(track, { title, artist = '', durationMs }) {
   return score + Math.log10((track.playback_count ?? 0) + 1) * 0.3;
 }
 
-/** @returns {object | null} le meilleur morceau lisible */
-function pickBest(tracks, request) {
-  let best = null;
-  let bestScore = -Infinity;
-  for (const track of tracks) {
-    if (track.duration > MAX_DURATION_MS || !pickTranscoding(track)) continue;
-    const score = scoreTrack(track, request);
-    if (score !== null && score > bestScore) [best, bestScore] = [track, score];
-  }
-  return best;
+/** @returns {object[]} les morceaux lisibles, du plus proche de la demande au moins proche */
+function rankTracks(tracks, request) {
+  return tracks
+    .filter((track) => track.duration <= MAX_DURATION_MS && pickTranscoding(track))
+    .map((track) => ({ track, score: scoreTrack(track, request) }))
+    .filter(({ score }) => score !== null)
+    .sort((a, b) => b.score - a.score)
+    .map(({ track }) => track);
 }
 
 // -------------------------------------------------------------- Interface
 
-/**
- * Comprend ce qui a été demandé. Un titre est recherché tout de suite, pour prévenir s'il n'existe pas ;
- * les morceaux d'une playlist Spotify le sont au moment de les jouer.
- * @param {string} input
- * @returns {Promise<{ name: string | null, requests: object[] }>}
- */
-async function resolveInput(input) {
-  const link = parseLink(input);
-  if (link?.source === 'soundcloud') return readSoundcloud(link);
-  const result = link ? await readSpotify(link) : { name: null, requests: [{ title: input.trim() }] };
-  if (result.requests.length === 1) {
-    const [request] = result.requests;
-    const track = await findTrack(request);
-    if (!track) throw new MusicError('Je n’ai trouvé aucune version jouable de ce morceau sur SoundCloud.');
-    result.requests = [{ ...request, track }];
-  }
-  return result;
-}
-
-/** Cherche sur SoundCloud le morceau d'une demande. @returns {Promise<object | null>} */
-async function findTrack(request) {
-  if (request.track) return request.track;
+async function search(request) {
   const cleaned = { ...request, title: cleanTitle(request.title) };
   const q = [cleaned.artist?.split(',')[0], cleaned.title].filter(Boolean).join(' ');
   const { collection } = await callSoundcloud((api) => api.getV2('search/tracks', { q, limit: SEARCH_LIMIT }));
-  return pickBest(collection ?? [], cleaned);
+  return rankTracks(collection ?? [], cleaned);
+}
+
+/** Meilleurs résultats pour un titre écrit à la main. */
+const searchTracks = async (title, count) => (await search({ title })).slice(0, count);
+
+/** Cherche sur SoundCloud le morceau d'une demande. @returns {Promise<object | null>} */
+const findTrack = async (request) => request.track ?? (await search(request))[0] ?? null;
+
+/** Morceau SoundCloud à partir de son ID (résultat choisi dans une liste). */
+async function getTrack(id) {
+  const [track] = await callSoundcloud((api) => api.getV2('tracks', { ids: id }));
+  if (!track || !pickTranscoding(track)) throw new MusicError('Ce morceau n’est plus disponible.');
+  return track;
+}
+
+const isLink = (input) => /^https?:\/\//i.test(input.trim());
+
+/**
+ * Lit un lien. Les morceaux d'une playlist Spotify sont cherchés au moment de les jouer.
+ * @param {string} input
+ * @returns {Promise<{ name: string | null, requests: object[] }>}
+ */
+async function resolveLink(input) {
+  const link = parseLink(input);
+  if (!link) throw new MusicError('Ce lien est invalide.');
+  if (link.source === 'soundcloud') return readSoundcloud(link);
+  const result = await readSpotify(link);
+  if (result.requests.length === 1) {
+    const track = await findTrack(result.requests[0]);
+    if (!track) throw new MusicError('Je n’ai trouvé aucune version jouable de ce morceau sur SoundCloud.');
+    result.requests[0].track = track;
+  }
+  return result;
 }
 
 /** Adresse du flux audio : valable peu de temps, à demander juste avant de jouer. */
@@ -269,9 +279,11 @@ module.exports = {
   cleanTitle,
   findTrack,
   getStreamUrl,
+  getTrack,
+  isLink,
   parseLink,
   parseSpotifyPage,
-  pickBest,
-  pickTranscoding,
-  resolveInput,
+  rankTracks,
+  resolveLink,
+  searchTracks,
 };

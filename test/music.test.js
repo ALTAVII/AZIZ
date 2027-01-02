@@ -2,7 +2,8 @@ const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
 const music = require('../src/services/music');
-const { MusicError, cleanTitle, parseLink, parseSpotifyPage, pickBest } = require('../src/services/music/search');
+const { buildPanel } = require('../src/services/music/panel');
+const { MusicError, cleanTitle, parseLink, parseSpotifyPage, rankTracks } = require('../src/services/music/search');
 
 const stream = (protocol = 'hls', snipped = false) => ({ preset: 'aac_160k', snipped, format: { protocol } });
 const track = (title, username, seconds, extra = {}) => ({
@@ -48,7 +49,9 @@ test('parseSpotifyPage lit un morceau, une playlist, et rejette une page introuv
   assert.equal(parseSpotifyPage('<html></html>'), null);
 });
 
-test('pickBest écarte les morceaux chiffrés, les extraits et les autres versions', () => {
+const pickBest = (tracks, request) => rankTracks(tracks, request)[0] ?? null;
+
+test('rankTracks écarte les morceaux chiffrés, les extraits et les autres versions', () => {
   const request = { title: 'Djadja', artist: 'Aya Nakamura', durationMs: 171_000 };
   const encrypted = track('Djadja', 'Aya Nakamura', 171, { media: { transcodings: [stream('cbc-encrypted-hls')] } });
   const snippet = track('Djadja', 'Aya Nakamura', 30, {
@@ -65,6 +68,25 @@ test('pickBest écarte les morceaux chiffrés, les extraits et les autres versio
   assert.equal(pickBest([djMix, upload], { title: 'aya nakamura djadja' }), upload);
   // Une version demandée explicitement n'est pas pénalisée
   assert.equal(pickBest([upload, slowed], { title: 'aya nakamura djadja slowed' }), slowed);
+});
+
+test('le panneau respecte les limites de Discord, vide ou plein', () => {
+  const session = { channelId: '1', deafened: false, isPaused: false, current: null, queue: [] };
+  const ids = (panel) => panel.components[0].toJSON().components.map((c) => [c.custom_id, Boolean(c.disabled)]);
+  assert.deepEqual(ids(buildPanel(session)), [
+    ['musique-choisir-all', false],
+    ['musique-pause-all', true],
+    ['musique-passer-all', true],
+    ['musique-melanger-all', true],
+    ['musique-stop-all', false],
+  ]);
+  const long = track('*'.repeat(400), '_'.repeat(200), 200, { permalink_url: 'https://soundcloud.com/a/b' });
+  session.current = { track: long, request: { requestedBy: '2' } };
+  session.queue = Array.from({ length: 100 }, () => ({ title: '*'.repeat(400), artist: 'x' }));
+  const embed = buildPanel(session).embeds[0].toJSON();
+  assert.ok(embed.title.length <= 256);
+  for (const { value } of embed.fields) assert.ok(value.length <= 1024);
+  assert.ok(ids(buildPanel(session)).every(([, disabled]) => !disabled));
 });
 
 /** État vocal d'un serveur sans session de musique. */

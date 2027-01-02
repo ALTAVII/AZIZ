@@ -7,6 +7,8 @@
 //   access   'admin' | 'home-admin' | { mod: PermissionFlagsBits.X } (optionnel, voir utils/permissions.js)
 //   global   true pour une commande globale, accessible aussi en DM (optionnel)
 //   buttons  { <action>: (interaction, type) => … } gestionnaires de boutons (optionnel)
+//   forms    { <action>: (interaction, type) => … } menus et fenêtres de saisie (optionnel)
+//   autocomplete  fonction (interaction) pour les options avec suggestions (optionnel)
 //
 // Pour ajouter une commande, il suffit de créer son fichier : elle est
 // chargée, déployée sur Discord et routée automatiquement.
@@ -56,17 +58,18 @@ function loadCommands() {
 }
 
 /**
- * Regroupe les gestionnaires de boutons déclarés par les commandes.
+ * Regroupe les gestionnaires de boutons (ou de menus et fenêtres) déclarés par les commandes.
  * @param {Collection<string, object>} commands
+ * @param {'buttons' | 'forms'} [kind]
  * @returns {Map<string, Function>} action (1er segment du customId) → gestionnaire
  */
-function collectButtonHandlers(commands) {
+function collectHandlers(commands, kind = 'buttons') {
   const handlers = new Map();
 
   for (const command of commands.values()) {
-    for (const [action, handler] of Object.entries(command.buttons ?? {})) {
+    for (const [action, handler] of Object.entries(command[kind] ?? {})) {
       if (handlers.has(action)) {
-        throw new Error(`Gestionnaire de bouton en double : "${action}" (/${command.data.name})`);
+        throw new Error(`Gestionnaire en double : "${action}" (/${command.data.name})`);
       }
       handlers.set(action, handler);
     }
@@ -75,4 +78,4 @@ function collectButtonHandlers(commands) {
   return handlers;
 }
 
-module.exports = { loadCommands, collectButtonHandlers };
+module.exports = { loadCommands, collectHandlers };

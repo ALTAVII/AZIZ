@@ -67,20 +67,17 @@ function startFfmpeg(url) {
   return child;
 }
 
-/**
- * Événements de la session, pour prévenir dans le salon écrit :
- * 'playing' (track, request) · 'unavailable' (request) · 'idle' ()
- * @typedef {(event: 'playing' | 'unavailable' | 'idle', track?: object, request?: object) => void} Notify
- */
+/** Prévient `panel` (voir panel.js) : 'changed', 'unavailable' (la demande), 'stopped' (la raison). */
 class MusicSession {
   /**
    * @param {import('discord.js').VoiceChannel} channel
-   * @param {Notify} notify
+   * @param {import('./panel').Panel} panel
    */
-  constructor(channel, notify) {
+  constructor(channel, panel) {
     this.guild = channel.guild;
     this.channelId = channel.id;
-    this.notify = notify;
+    this.panel = panel;
+    panel.session = this;
     this.queue = [];
     /** @type {{ request: object, track: object } | null} */
     this.current = null;
@@ -98,13 +95,12 @@ class MusicSession {
     this.player.on(AudioPlayerStatus.Idle, (oldState) => {
       // Flux refusé ou vide : rien n'a été entendu
       const silent = !this.skipped && oldState.resource?.playbackDuration < MIN_PLAYED_MS;
-      if (silent && this.current) this.notify('unavailable', undefined, this.current.request);
+      if (silent && this.current) this.panel.handle('unavailable', this.current.request);
       this.skipped = false;
       this.#playNext();
     });
   }
 
-  /** @returns {Promise<boolean>} le casque serveur a pu être mis */
   async start() {
     this.connection = joinVoiceChannel({
       channelId: this.channelId,
@@ -119,7 +115,8 @@ class MusicSession {
     if (this.stopped) throw new Error('Musique arrêtée pendant la connexion');
     this.connection.subscribe(this.player);
     this.deafened = await setServerDeaf(this.guild, true);
-    return this.deafened;
+    // Une demande a pu arriver pendant la connexion
+    if (!this.current && !this.loading) this.#waitForMusic();
   }
 
   get isPaused() {
@@ -134,15 +131,24 @@ class MusicSession {
     const added = requests.slice(0, MAX_QUEUE - this.queue.length);
     this.queue.push(...added);
     if (!this.current && !this.loading) this.#playNext();
+    else this.panel.handle('changed');
     return added.length;
   }
 
-  pause() {
-    return this.player.pause();
+  togglePause() {
+    if (!this.current) return;
+    if (this.isPaused) this.player.unpause();
+    else this.player.pause();
+    this.panel.handle('changed');
   }
 
-  resume() {
-    return this.player.unpause();
+  /** Mélange les prochains morceaux. */
+  shuffle() {
+    for (let i = this.queue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]];
+    }
+    this.panel.handle('changed');
   }
 
   /** Passe au morceau suivant. @returns {boolean} un morceau était en cours */
@@ -162,16 +168,19 @@ class MusicSession {
       while (this.queue.length && !this.stopped) {
         const request = this.queue.shift();
         if (await this.#play(request)) return;
-        if (!this.stopped) this.notify('unavailable', undefined, request);
+        if (!this.stopped) this.panel.handle('unavailable', request);
       }
     } finally {
       this.loading = false;
     }
     if (this.stopped) return;
-    this.idleTimer = setTimeout(() => {
-      this.notify('idle');
-      this.stop();
-    }, IDLE_LEAVE_MS);
+    this.#waitForMusic();
+    this.panel.handle('changed');
+  }
+
+  #waitForMusic() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.stop('idle'), IDLE_LEAVE_MS);
   }
 
   /** @returns {Promise<boolean>} la lecture a commencé */
@@ -184,7 +193,7 @@ class MusicSession {
       this.ffmpeg = startFfmpeg(url);
       this.current = { request, track };
       this.player.play(createAudioResource(this.ffmpeg.stdout, { inputType: StreamType.OggOpus }));
-      this.notify('playing', track, request);
+      this.panel.handle('changed');
       return true;
     } catch (err) {
       log.warn(`Morceau impossible à jouer (${request.title}) : ${err.message}`);
@@ -211,7 +220,7 @@ class MusicSession {
   }
 
   /** Coupe la musique, enlève le casque serveur puis quitte le salon. */
-  async stop() {
+  async stop(reason) {
     if (this.stopped) return;
     this.stopped = true;
     clearTimeout(this.idleTimer);
@@ -219,6 +228,7 @@ class MusicSession {
     this.current = null;
     this.player.stop(true);
     this.#killFfmpeg();
+    this.panel.handle('stopped', reason);
 
     // La session reste enregistrée jusqu'au départ : rien d'autre ne peut prendre le vocal entre-temps
     const voice = this.guild.members.me?.voice;
@@ -235,17 +245,17 @@ const getSession = (guildId) => sessions.get(guildId);
 /**
  * Rejoint le salon en casque serveur. Rejette (et quitte le salon) en cas d'échec.
  * @param {import('discord.js').VoiceChannel} channel
- * @param {Notify} notify
- * @returns {Promise<{ session: MusicSession, deafened: boolean }>}
+ * @param {import('./panel').Panel} panel
+ * @returns {Promise<MusicSession>}
  */
-async function startSession(channel, notify) {
-  const session = new MusicSession(channel, notify);
+async function startSession(channel, panel) {
+  const session = new MusicSession(channel, panel);
   // Enregistrée avant la connexion : deux demandes simultanées ne créent pas deux sessions
   sessions.set(channel.guild.id, session);
   try {
-    const deafened = await session.start();
+    await session.start();
     log.info(`Musique lancée dans ${channel.name} (${channel.guild.name})`);
-    return { session, deafened };
+    return session;
   } catch (err) {
     await session.stop();
     throw err;
@@ -267,6 +277,7 @@ async function handleVoiceState(oldState, newState) {
   if (isBot) {
     if (!newState.channelId) return session.stop();
     session.channelId = newState.channelId;
+    session.panel.handle('changed');
   }
   const members = newState.guild.channels.cache.get(session.channelId)?.members;
   if (members && !members.some((member) => !member.user.bot)) await session.stop();
