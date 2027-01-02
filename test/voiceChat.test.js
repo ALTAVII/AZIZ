@@ -647,6 +647,13 @@ test('le patron est présenté dans les consignes, seulement sur son serveur', (
   assert.doesNotMatch(buildInstructions('Aziz'), /Ton patron/);
 });
 
+test('les consignes prévoient de chuchoter, puis de reprendre sa voix', () => {
+  const rules = buildInstructions('Aziz');
+  assert.match(rules, /chuchote pour de vrai/);
+  assert.match(rules, /parle normalement/);
+  assert.doesNotMatch(rules, /king nawfel/i);
+});
+
 test('orderAfterName donne la suite du dernier appel', () => {
   assert.equal(orderAfterName('oh là là'), null);
   assert.equal(orderAfterName('Aziz, Aziz, tais-toi'), ', tais-toi');
