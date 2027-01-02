@@ -2,6 +2,13 @@
 
 Chaque nouvelle version ajoutée ici est automatiquement annoncée dans #push au redémarrage du bot.
 
+## 1.13.0 - 2027-01-02
+- Musique plus simple : écris juste `/musique` depuis un salon vocal. Aziz te rejoint et envoie un message où tout se passe.
+- Clique sur « Choisir une musique », écris un titre et choisis parmi 5 versions, ou colle un lien Spotify ou SoundCloud.
+- Le message affiche le morceau en cours et la suite, avec des boutons : pause, passer, mélanger et stop. Ils remplacent `/musique jouer`, `pause`, `stop`, etc.
+- Pour aller plus vite : `/musique titre:`, avec des suggestions pendant que tu écris.
+- Rappel : l'ancienne `/musique` (rendre muet 1 minute) s'appelle `/mute`, et `/son` s'appelle `/sourd`.
+
 ## 1.12.0 - 2027-01-01
 - Musique en vocal : `/musique jouer` avec un titre, ou un lien Spotify ou SoundCloud (morceau, album, playlist). Pour la suite : `pause`, `reprendre`, `passer`, `file` et `stop`.
 - Le son vient de SoundCloud : si la version officielle est protégée, Aziz joue la plus proche, parfois un remix ou une reprise.
