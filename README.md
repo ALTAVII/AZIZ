@@ -63,7 +63,7 @@ Depuis un salon vocal, écrire `@Aziz viens` : le bot rejoint le salon et on lui
 
 ## Musique (`/musique`)
 
-Depuis un salon vocal, `/musique` : Aziz arrive et envoie un message avec le morceau en cours, la suite et des boutons (choisir une musique, pause, passer, mélanger, stop). On écrit un titre et on choisit parmi 5 versions, ou on colle un lien Spotify ou SoundCloud (morceau, album, playlist). `/musique titre:` lance un morceau directement, avec des suggestions pendant la saisie. Seules les personnes dans le vocal avec lui peuvent cliquer. La file contient 100 morceaux au maximum, et on ne lit que les 100 premiers titres environ d'une playlist Spotify.
+Depuis un salon vocal, `/musique` : Aziz arrive et envoie un message avec le morceau en cours, la suite et des boutons (choisir une musique, pause, passer, mélanger, stop). On écrit un titre, ou on colle le lien Spotify d'un morceau, et on choisit parmi 5 versions. Les liens SoundCloud, les albums et les playlists sont ajoutés directement. `/musique titre:` lance un morceau directement, avec des suggestions pendant la saisie. Seules les personnes dans le vocal avec lui peuvent cliquer. La file contient 100 morceaux au maximum, et on ne lit que les 100 premiers titres environ d'une playlist Spotify.
 
 - **Pas de discussion en musique** : Aziz se met en casque serveur et n'entend personne. Il l'enlève en partant. Musique et `@Aziz viens` ne marchent pas en même temps.
 - **D'où vient le son** : Spotify ne fournit pas l'audio. Aziz y lit le titre et cherche le morceau sur SoundCloud. Les versions officielles protégées sont écartées : il joue alors la version la plus proche, parfois mise en ligne par un fan ou remixée.

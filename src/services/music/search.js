@@ -205,7 +205,8 @@ function scoreTrack(track, { title, artist = '', durationMs }) {
   if (durationMs) {
     const gap = Math.abs(track.duration - durationMs);
     if (gap <= 3_000) score += 3;
-    else if (gap <= 12_000) score += 1;
+    // Quelques secondes d'écart : souvent une mise en ligne légèrement accélérée ou ralentie
+    else if (gap <= 12_000) score -= 1;
     else score -= Math.min(4, 1 + gap / 30_000);
   }
   // À égalité, la version la plus écoutée
@@ -264,6 +265,20 @@ async function resolveLink(input) {
   return result;
 }
 
+/**
+ * Versions d'un seul morceau, à faire choisir : titre écrit à la main, ou lien Spotify d'un morceau.
+ * @returns {Promise<{ request: object, tracks: object[] } | null>} null : lien à ajouter directement (resolveLink)
+ */
+async function findVersions(input, count) {
+  let request = { title: input.trim() };
+  if (isLink(input)) {
+    const link = parseLink(input);
+    if (link?.source !== 'spotify' || link.type !== 'track') return null;
+    [request] = (await readSpotify(link)).requests;
+  }
+  return { request, tracks: (await search(request)).slice(0, count) };
+}
+
 /** Adresse du flux audio : valable peu de temps, à demander juste avant de jouer. */
 async function getStreamUrl(track) {
   const transcoding = pickTranscoding(track);
@@ -278,6 +293,7 @@ module.exports = {
   MusicError,
   cleanTitle,
   findTrack,
+  findVersions,
   getStreamUrl,
   getTrack,
   isLink,

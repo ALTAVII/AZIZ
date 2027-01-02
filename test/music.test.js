@@ -4,7 +4,14 @@ const { PermissionFlagsBits } = require('discord.js');
 const music = require('../src/services/music');
 const { parsePlaylist, readAudio } = require('../src/services/music/stream');
 const { buildPanel } = require('../src/services/music/panel');
-const { MusicError, cleanTitle, parseLink, parseSpotifyPage, rankTracks } = require('../src/services/music/search');
+const {
+  MusicError,
+  cleanTitle,
+  findVersions,
+  parseLink,
+  parseSpotifyPage,
+  rankTracks,
+} = require('../src/services/music/search');
 
 const stream = (protocol = 'hls', snipped = false) => ({ preset: 'aac_160k', snipped, format: { protocol } });
 const track = (title, username, seconds, extra = {}) => ({
@@ -67,6 +74,9 @@ test('rankTracks écarte les morceaux chiffrés, les extraits et les autres vers
   assert.equal(pickBest([encrypted, snippet, other], request), null);
   const djMix = track('Aya Nakamura - Djadja (Rx Dj Polo)', 'Dj Polo', 171, { playback_count: 9e6 });
   assert.equal(pickBest([djMix, upload], { title: 'aya nakamura djadja' }), upload);
+  // Accélérée sans le dire : seule la durée la trahit
+  const faster = track('Aya Nakamura - Djadja', 'autre', 163, { playback_count: 9e6 });
+  assert.equal(pickBest([faster, upload], request), upload);
   // Une version demandée explicitement n'est pas pénalisée
   assert.equal(pickBest([upload, slowed], { title: 'aya nakamura djadja slowed' }), slowed);
 });
@@ -108,6 +118,12 @@ test("readAudio lit l'en-tête puis les parties, et redemande une adresse expir�
   const parts = [];
   for await (const part of readAudio(async () => `https://x.y/z/p.m3u8?n=${++asked}`)) parts.push(String(part));
   assert.deepEqual(parts, ['init.mp4', 'a.m4s?k=1', 'b.m4s?k=2']);
+});
+
+test('findVersions laisse les albums, playlists et liens SoundCloud être ajoutés directement', async () => {
+  assert.equal(await findVersions('https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa', 5), null);
+  assert.equal(await findVersions('https://soundcloud.com/a/b', 5), null);
+  await assert.rejects(findVersions('https://www.youtube.com/watch?v=x', 5), MusicError);
 });
 
 /** État vocal d'un serveur sans session de musique. */

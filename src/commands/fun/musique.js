@@ -10,7 +10,14 @@ const {
 } = require('discord.js');
 const music = require('../../services/music');
 const { Panel, buildPanel, formatDuration, requestLabel, shorten } = require('../../services/music/panel');
-const { MusicError, getTrack, isLink, resolveLink, searchTracks } = require('../../services/music/search');
+const {
+  MusicError,
+  findVersions,
+  getTrack,
+  isLink,
+  resolveLink,
+  searchTracks,
+} = require('../../services/music/search');
 const voiceChat = require('../../services/voiceChat');
 const { createLogger } = require('../../logger');
 
@@ -125,10 +132,10 @@ async function execute(interaction) {
 async function autocomplete(interaction) {
   const input = interaction.options.getFocused().trim();
   let choices = [];
-  if (input.length >= MIN_SUGGEST_LENGTH && !/^https?:/i.test(input)) {
+  if (input.length >= MIN_SUGGEST_LENGTH) {
     try {
-      const tracks = await searchTracks(input, SUGGESTIONS);
-      choices = tracks.map((track) => {
+      const versions = await findVersions(input, SUGGESTIONS);
+      choices = (versions?.tracks ?? []).map((track) => {
         const end = ` — ${shorten(track.user?.username ?? '?', 25)} (${formatDuration(track.duration)})`;
         return { name: shorten(track.title, 100 - end.length) + end, value: `morceau:${track.id}` };
       });
@@ -155,7 +162,15 @@ const searchModal = () =>
       ),
     );
 
-const choiceMenu = (tracks) =>
+/** Écart avec la durée de l'original, donnée par Spotify : il trahit une version accélérée ou ralentie. */
+function durationGap(track, { durationMs }) {
+  if (!durationMs) return '';
+  const seconds = Math.round((track.duration - durationMs) / 1000);
+  if (Math.abs(seconds) <= 2) return ' · ✅ même durée';
+  return ` · ⚠️ ${Math.abs(seconds)} s de ${seconds < 0 ? 'moins' : 'plus'}`;
+}
+
+const choiceMenu = (tracks, request) =>
   new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('musique-choix-all')
@@ -163,7 +178,7 @@ const choiceMenu = (tracks) =>
       .addOptions(
         tracks.map((track) => ({
           label: shorten(track.title, 100),
-          description: shorten(`${track.user?.username ?? '?'} · ${formatDuration(track.duration)}`, 100),
+          description: `${shorten(track.user?.username ?? '?', 50)} · ${formatDuration(track.duration)}${durationGap(track, request)}`,
           value: String(track.id),
         })),
       ),
@@ -183,15 +198,20 @@ async function onButton(interaction, action) {
   else if (action === 'stop') await session.stop();
 }
 
-/** Titre écrit dans la fenêtre : un lien est ajouté directement, sinon on propose plusieurs versions. */
+/** Fenêtre de saisie : on propose plusieurs versions d'un morceau ; une playlist ou un lien SoundCloud est ajouté directement. */
 async function onSearch(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const input = interaction.fields.getTextInputValue('titre').trim();
   try {
-    if (!isLink(input)) {
-      const tracks = await searchTracks(input, CHOICES);
+    const versions = await findVersions(input, CHOICES);
+    if (versions) {
+      const { request, tracks } = versions;
       if (!tracks.length) return edit(interaction, NOT_FOUND);
-      return interaction.editReply({ content: '🔎 Laquelle ?', components: [choiceMenu(tracks)] });
+      // Spotify donne la durée de l'original : elle aide à reconnaître la bonne version
+      const original = request.durationMs
+        ? ` Sur Spotify : **${requestLabel(request)}** (${formatDuration(request.durationMs)})`
+        : '';
+      return interaction.editReply({ content: `🔎 Laquelle ?${original}`, components: [choiceMenu(tracks, request)] });
     }
     const found = await resolveLink(input);
     const session = music.getSession(interaction.guildId);
