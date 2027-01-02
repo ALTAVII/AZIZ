@@ -18,6 +18,8 @@ const log = createLogger('musique');
 const ATTEMPTS = 3;
 const RETRY_MS = 500;
 const FFMPEG_ARGS = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-c:a', 'libopus', '-b:a', '96k'];
+// Saute le silence du début : certaines mises en ligne commencent par une minute de vide
+FFMPEG_ARGS.push('-af', 'silenceremove=start_periods=1:start_threshold=-60dB');
 FFMPEG_ARGS.push('-ar', '48000', '-ac', '2', '-f', 'opus', 'pipe:1');
 
 async function download(url) {

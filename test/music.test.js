@@ -2,7 +2,7 @@ const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
 const music = require('../src/services/music');
-const { parsePlaylist, readAudio } = require('../src/services/music/stream');
+const { decodePcm, openStream, parsePlaylist, readAudio } = require('../src/services/music/stream');
 const { compare } = require('../src/services/music/fingerprint');
 const { judge, sortVersions, verifyVersions } = require('../src/services/music/verify');
 const { buildPanel } = require('../src/services/music/panel');
@@ -166,6 +166,32 @@ test("sans extrait, les versions gardent leur ordre ; sinon l'original passe dev
     sorted.map(({ check }) => check.status),
     ['original', 'altered', 'close', 'unknown', 'other'],
   );
+});
+
+test('le silence du début est sauté, pas celui du milieu', async (t) => {
+  // WAV : 4 s de silence, 2 s de son, 2 s de silence, 2 s de son
+  const pcm = Int16Array.from({ length: 80_000 }, (_, i) => {
+    const second = i / 8000;
+    return (second >= 4 && second < 6) || second >= 8 ? 8000 * Math.sin(i / 3) : 0;
+  });
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.byteLength, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(8000, 24);
+  header.writeUInt32LE(16_000, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.byteLength, 40);
+  t.mock.method(global, 'fetch', async () => new Response(Buffer.concat([header, Buffer.from(pcm.buffer)])));
+
+  const { output } = openStream(async () => 'https://x.y/son.wav');
+  const played = await decodePcm(output, 8000, AbortSignal.timeout(20_000));
+  assert.ok(Math.abs(played.length / 8000 - 6) < 0.2, `durée ${played.length / 8000} s`);
 });
 
 /** État vocal d'un serveur sans session de musique. */
