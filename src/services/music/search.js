@@ -74,7 +74,10 @@ function parseSpotifyPage(html) {
   if (!entity) return null;
   if (entity.type === 'track') {
     const artist = entity.artists?.map(({ name }) => name).join(', ') ?? '';
-    return { name: null, requests: [{ title: entity.name, artist, durationMs: entity.duration }] };
+    const request = { title: entity.name, artist, durationMs: entity.duration };
+    const previewUrl = entity.audioPreview?.url;
+    if (previewUrl?.startsWith('https://p.scdn.co/')) request.previewUrl = previewUrl;
+    return { name: null, requests: [request] };
   }
   const requests = (entity.trackList ?? [])
     .filter((item) => item.title)
@@ -116,14 +119,14 @@ async function callSoundcloud(request) {
   }
 }
 
-/** Flux lisible d'un morceau : ni chiffré, ni réduit à un extrait. */
-function pickTranscoding(track) {
+/** Flux lisible d'un morceau : ni chiffré, ni réduit à un extrait. `light` : le moins lourd à télécharger. */
+function pickTranscoding(track, { light = false } = {}) {
   if (track.policy === 'BLOCK' || track.policy === 'SNIP') return null;
   const playable = (track.media?.transcodings ?? []).filter(
     ({ format, snipped }) => !snipped && PLAYABLE_PROTOCOLS.includes(format.protocol),
   );
   // Meilleure qualité d'abord (aac_160k), le fichier entier sinon
-  return playable.find(({ preset }) => preset?.includes('160')) ?? playable[0] ?? null;
+  return playable.find(({ preset }) => preset?.includes(light ? '96' : '160')) ?? playable[0] ?? null;
 }
 
 const toRequest = (track) => ({
@@ -248,7 +251,7 @@ async function getTrack(id) {
 const isLink = (input) => /^https?:\/\//i.test(input.trim());
 
 /**
- * Lit un lien. Les morceaux d'une playlist Spotify sont cherchés au moment de les jouer.
+ * Lit un lien. Les morceaux Spotify ne sont pas encore cherchés sur SoundCloud : ils le sont au moment de les jouer.
  * @param {string} input
  * @returns {Promise<{ name: string | null, requests: object[] }>}
  */
@@ -256,13 +259,7 @@ async function resolveLink(input) {
   const link = parseLink(input);
   if (!link) throw new MusicError('Ce lien est invalide.');
   if (link.source === 'soundcloud') return readSoundcloud(link);
-  const result = await readSpotify(link);
-  if (result.requests.length === 1) {
-    const track = await findTrack(result.requests[0]);
-    if (!track) throw new MusicError('Je n’ai trouvé aucune version jouable de ce morceau sur SoundCloud.');
-    result.requests[0].track = track;
-  }
-  return result;
+  return readSpotify(link);
 }
 
 /**
@@ -280,8 +277,7 @@ async function findVersions(input, count) {
 }
 
 /** Adresse du flux audio : valable peu de temps, à demander juste avant de jouer. */
-async function getStreamUrl(track) {
-  const transcoding = pickTranscoding(track);
+async function getStreamUrl(track, transcoding = pickTranscoding(track)) {
   if (!transcoding) throw new Error('Aucun flux lisible');
   const params = track.track_authorization ? { track_authorization: track.track_authorization } : {};
   const { url } = await callSoundcloud((api) => api.getURL(transcoding.url, { ...params }));
@@ -299,6 +295,7 @@ module.exports = {
   isLink,
   parseLink,
   parseSpotifyPage,
+  pickTranscoding,
   rankTracks,
   resolveLink,
   searchTracks,

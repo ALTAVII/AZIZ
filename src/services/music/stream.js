@@ -39,8 +39,9 @@ function parsePlaylist(text, baseUrl) {
 /**
  * Son du morceau, partie par partie, au rythme de la lecture.
  * @param {() => Promise<string>} getUrl Les adresses expirent (longue pause) : on en redemande au besoin
+ * @param {{ ahead?: number }} [options] Nombre de parties téléchargées en même temps
  */
-async function* readAudio(getUrl) {
+async function* readAudio(getUrl, { ahead = 1 } = {}) {
   const open = async () => {
     const url = await getUrl();
     const response = await download(url);
@@ -55,19 +56,64 @@ async function* readAudio(getUrl) {
     return;
   }
   let { parts } = first;
-  for (let i = 0; i < parts.length; i++) {
+  let reopening = null;
+  const reopen = async (expired) => {
+    // Plusieurs parties refusées en même temps : une seule nouvelle adresse
+    if (parts !== expired) return;
+    reopening ??= open().finally(() => (reopening = null));
+    ({ parts } = await reopening);
+  };
+  const fetchPart = async (i) => {
     for (let attempt = 1; ; attempt++) {
+      const used = parts;
       try {
-        const part = Buffer.from(await (await download(parts[i])).arrayBuffer());
-        yield part;
-        break;
+        return Buffer.from(await (await download(used[i])).arrayBuffer());
       } catch (err) {
-        if (attempt === ATTEMPTS) throw new Error(`partie ${i + 1}/${parts.length} : ${err.message}`, { cause: err });
+        if (attempt === ATTEMPTS) throw new Error(`partie ${i + 1}/${used.length} : ${err.message}`, { cause: err });
         await wait(RETRY_MS * attempt);
-        if (/^HTTP 4/.test(err.message)) ({ parts } = await open());
+        if (/^HTTP 4/.test(err.message)) await reopen(used);
       }
     }
+  };
+
+  const pending = [];
+  for (let i = 0; i < parts.length; i++) {
+    while (pending.length < ahead && i + pending.length < parts.length) {
+      const part = fetchPart(i + pending.length);
+      part.catch(() => {}); // l'erreur est levée plus bas, quand vient son tour
+      pending.push(part);
+    }
+    yield await pending.shift();
   }
+}
+
+/**
+ * Décode un son entier en PCM 16 bits mono, pour l'analyser.
+ * @param {Iterable<Buffer> | AsyncIterable<Buffer>} source
+ * @param {number} sampleRate
+ * @param {AbortSignal} signal
+ * @returns {Promise<Int16Array>}
+ */
+async function decodePcm(source, sampleRate, signal) {
+  const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', String(sampleRate)];
+  const child = spawn(ffmpegPath, [...args, '-f', 's16le', 'pipe:1'], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true,
+    signal,
+  });
+  const failed = new Promise((_, reject) => child.on('error', reject));
+  const chunks = [];
+  const read = async () => {
+    for await (const chunk of child.stdout) chunks.push(chunk);
+  };
+  try {
+    await Promise.race([failed, Promise.all([pipeline(Readable.from(source), child.stdin, { signal }), read()])]);
+  } finally {
+    child.kill();
+  }
+  const bytes = Buffer.concat(chunks);
+  // Copie : un Int16Array doit commencer à une adresse paire
+  return new Int16Array(Uint8Array.from(bytes.subarray(0, bytes.length & ~1)).buffer);
 }
 
 /**
@@ -103,4 +149,4 @@ function openStream(getUrl) {
   };
 }
 
-module.exports = { openStream, parsePlaylist, readAudio };
+module.exports = { decodePcm, openStream, parsePlaylist, readAudio };

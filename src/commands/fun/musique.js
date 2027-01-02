@@ -18,12 +18,15 @@ const {
   resolveLink,
   searchTracks,
 } = require('../../services/music/search');
+const { verifyVersions } = require('../../services/music/verify');
 const voiceChat = require('../../services/voiceChat');
 const { createLogger } = require('../../logger');
 
 const log = createLogger('musique');
 
 const CHOICES = 5;
+// Versions écoutées pour un lien Spotify : la bonne n'est pas toujours dans les premières
+const CHECKED = 8;
 const SUGGESTIONS = 10;
 const MIN_SUGGEST_LENGTH = 3;
 const MAX_INPUT = 300;
@@ -76,6 +79,12 @@ const toRequest = (track) => ({ title: track.title, artist: track.user?.username
 async function findRequests(input) {
   const picked = input.match(PICKED)?.[1];
   if (picked) return { name: null, requests: [toRequest(await getTrack(picked))] };
+  const versions = isLink(input) ? await findVersions(input, CHECKED) : null;
+  if (versions) {
+    const [first] = await verifyVersions(versions.tracks, versions.request.previewUrl);
+    if (!first) throw new MusicError(NOT_FOUND.slice(2));
+    return { name: null, requests: [toRequest(first.track)] };
+  }
   if (isLink(input)) return resolveLink(input);
   const [best] = await searchTracks(input, 1);
   if (!best) throw new MusicError(NOT_FOUND.slice(2));
@@ -132,10 +141,11 @@ async function execute(interaction) {
 async function autocomplete(interaction) {
   const input = interaction.options.getFocused().trim();
   let choices = [];
-  if (input.length >= MIN_SUGGEST_LENGTH) {
+  // Pas pour un lien : écouter les versions prend plus de 3 s, c'est fait à l'envoi
+  if (input.length >= MIN_SUGGEST_LENGTH && !isLink(input)) {
     try {
-      const versions = await findVersions(input, SUGGESTIONS);
-      choices = (versions?.tracks ?? []).map((track) => {
+      const tracks = await searchTracks(input, SUGGESTIONS);
+      choices = tracks.map((track) => {
         const end = ` — ${shorten(track.user?.username ?? '?', 25)} (${formatDuration(track.duration)})`;
         return { name: shorten(track.title, 100 - end.length) + end, value: `morceau:${track.id}` };
       });
@@ -162,25 +172,36 @@ const searchModal = () =>
       ),
     );
 
-/** Écart avec la durée de l'original, donnée par Spotify : il trahit une version accélérée ou ralentie. */
-function durationGap(track, { durationMs }) {
+/** Ce qu'on sait d'une version, comparée à l'original de Spotify. */
+function versionNote({ track, check }, { durationMs, previewUrl }) {
+  if (check.status === 'original') return ' · ✅ vérifié';
+  if (check.status === 'altered') {
+    const percent = Math.round(Math.abs(check.speed - 1) * 100);
+    return check.speed > 1 ? ` · ⏩ accéléré de ${percent} %` : ` · ⏪ ralenti de ${percent} %`;
+  }
+  if (check.status === 'close') return ' · ❔ pas sûr';
+  if (check.status === 'other') return " · ❌ pas l'original";
+  if (previewUrl) return ' · ❔ non vérifié';
   if (!durationMs) return '';
   const seconds = Math.round((track.duration - durationMs) / 1000);
-  if (Math.abs(seconds) <= 2) return ' · ✅ même durée';
-  return ` · ⚠️ ${Math.abs(seconds)} s de ${seconds < 0 ? 'moins' : 'plus'}`;
+  return Math.abs(seconds) <= 2 ? ' · même durée' : ` · ${Math.abs(seconds)} s de ${seconds < 0 ? 'moins' : 'plus'}`;
 }
 
-const choiceMenu = (tracks, request) =>
+const choiceMenu = (versions, request) =>
   new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('musique-choix-all')
       .setPlaceholder('Choisis la bonne version')
       .addOptions(
-        tracks.map((track) => ({
-          label: shorten(track.title, 100),
-          description: `${shorten(track.user?.username ?? '?', 50)} · ${formatDuration(track.duration)}${durationGap(track, request)}`,
-          value: String(track.id),
-        })),
+        versions.map((version) => {
+          const { track } = version;
+          const uploader = shorten(track.user?.username ?? '?', 50);
+          return {
+            label: shorten(track.title, 100),
+            description: `${uploader} · ${formatDuration(track.duration)}${versionNote(version, request)}`,
+            value: String(track.id),
+          };
+        }),
       ),
   );
 
@@ -203,19 +224,23 @@ async function onSearch(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const input = interaction.fields.getTextInputValue('titre').trim();
   try {
-    const versions = await findVersions(input, CHOICES);
-    if (versions) {
-      const { request, tracks } = versions;
+    const found = await findVersions(input, isLink(input) ? CHECKED : CHOICES);
+    if (found) {
+      const { request, tracks } = found;
       if (!tracks.length) return edit(interaction, NOT_FOUND);
-      // Spotify donne la durée de l'original : elle aide à reconnaître la bonne version
-      const original = request.durationMs
-        ? ` Sur Spotify : **${requestLabel(request)}** (${formatDuration(request.durationMs)})`
-        : '';
-      return interaction.editReply({ content: `🔎 Laquelle ?${original}`, components: [choiceMenu(tracks, request)] });
+      let content = '🔎 Laquelle ?';
+      if (request.previewUrl) await edit(interaction, "👂 J'écoute les versions trouvées, quelques secondes…");
+      const versions = (await verifyVersions(tracks, request.previewUrl)).slice(0, CHOICES);
+      if (request.durationMs) {
+        content += ` Sur Spotify : **${requestLabel(request)}** (${formatDuration(request.durationMs)})`;
+        const isMissing = request.previewUrl && versions.every(({ check }) => check.status === 'other');
+        if (isMissing) content += "\n⚠️ L'original n'est pas sur SoundCloud, il n'y a que d'autres versions.";
+      }
+      return interaction.editReply({ content, components: [choiceMenu(versions, request)] });
     }
-    const found = await resolveLink(input);
+    const link = await resolveLink(input);
     const session = music.getSession(interaction.guildId);
-    return edit(interaction, controlProblem(interaction, session) ?? addRequests(session, found, interaction.user.id));
+    return edit(interaction, controlProblem(interaction, session) ?? addRequests(session, link, interaction.user.id));
   } catch (err) {
     return edit(interaction, searchError(err));
   }

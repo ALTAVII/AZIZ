@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { PermissionFlagsBits } = require('discord.js');
 const music = require('../src/services/music');
 const { parsePlaylist, readAudio } = require('../src/services/music/stream');
+const { compare } = require('../src/services/music/fingerprint');
+const { judge, sortVersions, verifyVersions } = require('../src/services/music/verify');
 const { buildPanel } = require('../src/services/music/panel');
 const {
   MusicError,
@@ -124,6 +126,46 @@ test('findVersions laisse les albums, playlists et liens SoundCloud être ajout�
   assert.equal(await findVersions('https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa', 5), null);
   assert.equal(await findVersions('https://soundcloud.com/a/b', 5), null);
   await assert.rejects(findVersions('https://www.youtube.com/watch?v=x', 5), MusicError);
+});
+
+/** Son de synthèse : une note différente toutes les 250 ms. `speed` l'accélère et le rend plus aigu. */
+function melody(seconds, { speed = 1, from = 0, seed = 1 } = {}) {
+  return Int16Array.from({ length: seconds * 8000 }, (_, i) => {
+    const t = from + (i / 8000) * speed;
+    const note = (Math.imul(Math.floor(t * 4) + 1, 2654435761 * seed) >>> 8) % 30;
+    return 8000 * Math.sin(2 * Math.PI * 200 * 2 ** (note / 12) * t);
+  });
+}
+
+test("la comparaison reconnaît l'original, mesure une accélération et rejette un autre son", () => {
+  const excerpt = melody(20, { from: 15 });
+  const original = compare(melody(50), excerpt);
+  assert.deepEqual(judge(original), { status: 'original' });
+  const faster = judge(compare(melody(50, { speed: 1.06 }), excerpt));
+  assert.equal(faster.status, 'altered');
+  assert.ok(Math.abs(faster.speed - 1.06) <= 0.011, `vitesse ${faster.speed}`);
+  assert.equal(judge(compare(melody(50, { seed: 7 }), excerpt)).status, 'other');
+});
+
+test('judge : une ressemblance moyenne ne suffit pas pour « vérifié »', () => {
+  assert.equal(judge({ score: 0.48, speed: 1 }).status, 'close');
+  assert.equal(judge({ score: 0.57, speed: 1.01 }).status, 'original');
+  assert.equal(judge({ score: 0.7, speed: 1.03 }).status, 'altered');
+});
+
+test("sans extrait, les versions gardent leur ordre ; sinon l'original passe devant", async () => {
+  const unchecked = await verifyVersions([{ id: 1 }, { id: 2 }]);
+  assert.deepEqual(
+    unchecked.map(({ track: { id } }) => id),
+    [1, 2],
+  );
+  const sorted = sortVersions(
+    ['other', 'unknown', 'close', 'altered', 'original'].map((status) => ({ check: { status } })),
+  );
+  assert.deepEqual(
+    sorted.map(({ check }) => check.status),
+    ['original', 'altered', 'close', 'unknown', 'other'],
+  );
 });
 
 /** État vocal d'un serveur sans session de musique. */
